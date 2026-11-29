@@ -17,10 +17,10 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable: durable worker downloads (M5.2).
+Checkpoint ef8e654 was verified on origin. Next deliverable is deployment from verified cache (M5.3).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
-- [ ] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
+- [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
 - [ ] M5.3 · Deploy from cache without upstream access and stream a response.
 - [ ] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
 - [ ] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
@@ -47,3 +47,11 @@ The skipped Go pilot tests cover dedicated gateway, project-key, enrollment and 
 ## Catalog discovery verification
 
 MacBook Compose, feature branch based on ef8e654. PostgreSQL-backed `make test lint build portal` passed. Chrome passed all 11 cases in `tests/catalog.spec.ts` and `tests/design.spec.ts`. A signed-in viewer inspected the curated pinned manifest at 375 and 1440 pixels and exercised real Hub search, next/previous pages and a pinned file list. The browser regression simulated a Hub outage and recovered via the curated source. The catalog exposes discovery only at this checkpoint.
+
+## Worker download verification · 29 November 2026
+
+Implementation `e4d4ed620856f634be968288c18844af0db808c0`. On the MacBook Compose stack, using disposable PostgreSQL schemas on the existing instance, `make test lint build portal` passed for Linux arm64 and amd64. The focused `go test -count=1 -v ./internal/store ./plugins/runtime/docker -run 'TestWorkerDownloadLifecycle|TestVerifiedWriteAndCacheMiss|TestCanceledTransferCanBeRetried|TestVLLMCacheRefusesUnpinnedFiles'` passed. It covered legacy worker rejection, low disk, stale samples, concurrent idempotency, cancellation before reservation release, wrong-worker reports, incomplete success, retry, and failed transfer cleanup.
+
+Against a disposable Ollama worker, `gridhelm downloads start`, `list` and `status` verified a shared active ID, a 409 for a conflicting key and a 400 for an unpinned revision. Restarting during a held registry request reconciled the same ID. A deliberately corrupted same-size blob yielded SHA-256 failure, zero verified bytes with the final build, and no published manifest or staging file. A clean retry fetched 522,653,767 bytes and published the pinned manifest. The final build reverified those bytes with registry requests held and no engine container. The cold test volume was removed. The verified disposable volume is available for M5.3.
+
+`npm --prefix web run test:browser -- tests/catalog.spec.ts` passed both Chrome cases. The signed-in operator requested and cancelled a held transfer at 375 px with reduced motion, and the operation survived reload. The signed-in viewer could read it and received 403 on both mutations. The broader browser run found a focus race in the existing on-demand placement test. The four opt-in serving tests were skipped in that run. Cold vLLM download with the new operation and managed GPU qualification remain outside this evidence.
