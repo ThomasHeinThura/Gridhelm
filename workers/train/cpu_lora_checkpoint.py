@@ -82,7 +82,7 @@ def restore_checkpoint(path, digest, inputs, weights, optimizer, scheduler, rows
     step, losses = metadata.get("completed_steps"), metadata.get("loss")
     next_row = metadata.get("next_row")
     if (
-        type(step) is not int or not 1 <= step < total_steps
+        type(step) is not int or not 1 <= step <= total_steps
         or type(next_row) is not int or next_row != step % rows
         or not isinstance(losses, list) or len(losses) != step
         or any(type(loss) is not float or not math.isfinite(loss) for loss in losses)

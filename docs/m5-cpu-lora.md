@@ -83,10 +83,27 @@ uninterrupted run. The check rejected same-size corruption, a valid
 checkpoint paired with a different verified dataset, and a correctly hashed
 file missing its RNG tensor. PostgreSQL-backed `make test lint` also passed.
 
+## Cancel during training
+
+With `--checkpoint PATH`, the trainer handles SIGTERM at an optimizer
+boundary. It saves the completed position, reports the checkpoint digest and
+exits with status 143 before publishing an adapter. Use Docker's init process
+to forward the signal. The MacBook check sends a real SIGTERM after observing
+an optimizer step and resumes the resulting checkpoint in a new container.
+A resumed run must match all losses and both artifact digests from an
+uninterrupted run.
+
+On the MacBook Docker Linux arm64 profile, SIGTERM saved step 2, returned
+exit status 143 and left no adapter at the cancelled output path. A fresh
+container resumed from step 2 in 7.62 s with 3,540,766,720 peak cgroup bytes.
+Both adapter digests and all 12 losses matched. The orderly step-5 and
+checkpoint rejection tests passed in the same run.
+
 ## Scope
 
 The reload prompt is one of the training rows. The captured response tests
 adapter usability. Held-out scoring, promotion thresholds and the MLflow
 candidate record are M5.7 work. Managed job admission, protection of serving
-reservations, cancellation and worker-level recovery remain M5.6 work. The orderly checkpoint test covers the runner. Signal-driven cancellation, abrupt loss and persisted job recovery need separate acceptance. Unsloth
+reservations, cancellation and worker-level recovery remain M5.6 work. The orderly and signal tests cover the worker runner. Abrupt loss and
+persisted job recovery need separate acceptance. Unsloth
 and GPU qualification require a separately authorized environment.

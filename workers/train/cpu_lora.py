@@ -6,6 +6,8 @@ import json
 import math
 import os
 import shutil
+import signal
+import sys
 import tempfile
 from pathlib import Path
 
@@ -110,7 +112,17 @@ def train(tokenizer, model, args):
     starting_step = len(losses)
     if args.stop_after_step and args.stop_after_step <= starting_step:
         raise ValueError("checkpoint step must advance the restored training position")
+    stop_requested = False
+
+    def request_stop(_signal, _frame):
+        nonlocal stop_requested
+        stop_requested = True
+
+    if args.checkpoint is not None:
+        signal.signal(signal.SIGTERM, request_stop)
     for ids, labels in (examples * EPOCHS)[starting_step:]:
+        if stop_requested:
+            break
         optimizer.zero_grad(set_to_none=True)
         loss = model(input_ids=ids, labels=labels, use_cache=False).loss
         if not math.isfinite(loss.item()):
@@ -119,15 +131,21 @@ def train(tokenizer, model, args):
         optimizer.step()
         scheduler.step()
         losses.append(loss.item())
+        if args.checkpoint is not None:
+            print(json.dumps({"event": "optimizer_step", "completed_steps": len(losses)}),
+                  file=sys.stderr, flush=True)
         if len(losses) == args.stop_after_step:
+            break
+    if stop_requested or len(losses) == args.stop_after_step:
+        if losses:
             next_row = len(losses) % EXAMPLES
             digest = write_checkpoint(
                 args.checkpoint, inputs, weights, optimizer, scheduler, losses, next_row,
             )
             print(json.dumps({
                 "completed_steps": len(losses), "next_row": next_row, "checkpoint_sha256": digest,
-            }))
-            return
+            }), flush=True)
+        return 128 + signal.SIGTERM if stop_requested else 0
     changed = sum(not torch.equal(snapshots[name], param) for name, param in weights.items())
     if not changed or not all(torch.isfinite(param).all().item() for param in weights.values()):
         raise RuntimeError("adapter weights did not change or are non-finite")
@@ -183,10 +201,13 @@ def main():
     inference.add_argument("--weights-sha256", required=True)
     args = parser.parse_args()
     if args.command == "train":
-        if (args.checkpoint is None) != (args.stop_after_step is None):
-            parser.error("--checkpoint and --stop-after-step must be supplied together")
-        if args.checkpoint is not None and not 1 <= args.stop_after_step < STEPS:
-            parser.error(f"checkpoint step must be between 1 and {STEPS - 1}")
+        if args.stop_after_step is not None:
+            if args.checkpoint is None:
+                parser.error("--stop-after-step requires --checkpoint")
+            if not 1 <= args.stop_after_step < STEPS:
+                parser.error(f"checkpoint step must be between 1 and {STEPS - 1}")
+        if args.checkpoint is not None and args.checkpoint.exists():
+            parser.error("checkpoint output already exists")
         if (args.resume is None) != (args.resume_sha256 is None):
             parser.error("--resume and --resume-sha256 must be supplied together")
         if args.adapter.exists():
@@ -198,10 +219,10 @@ def main():
     torch.use_deterministic_algorithms(True)
     try:
         tokenizer, model = base_model(args.base)
-        {"train": train, "infer": infer}[args.command](tokenizer, model, args)
+        return {"train": train, "infer": infer}[args.command](tokenizer, model, args)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

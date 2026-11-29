@@ -21,14 +21,18 @@ work=$(cd "$work" && pwd -P)
 container() {
   local output=${1:---tmpfs=/output:ro,size=1m}
   shift
-  docker run --rm --pull never --platform linux/arm64 --network none \
+  local -a options=("$output")
+  if [[ -n ${checkpoint_cidfile:-} ]]; then
+    options+=(--cidfile "$checkpoint_cidfile")
+  fi
+  docker run --rm --pull never --platform linux/arm64 --init --network none \
     --memory 6g --memory-swap 6g --cpus 4 --read-only --cap-drop ALL \
     --security-opt no-new-privileges --tmpfs /tmp:rw,nosuid,nodev,size=64m \
     --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONHASHSEED=0 \
     --mount "type=bind,src=$runner,dst=/runner,readonly" \
     --mount "type=bind,src=$base,dst=/base,readonly" \
     --mount "type=bind,src=$work,dst=/fixture,readonly" \
-    "$output" "$image" "$@"
+    "${options[@]}" "$image" "$@"
 }
 
 digest() {
@@ -168,3 +172,49 @@ expect_failure 'checkpoint is missing a required tensor' "$artifact_mount" --ada
   --resume /fixture/artifacts/missing-rng.safetensors \
   --resume-sha256 "$(digest "$work/artifacts/missing-rng.safetensors")"
 test ! -e "$work/artifacts/rejected"
+
+checkpoint_cidfile="$work/trainer.cid" container "$artifact_mount" \
+  python /runner/cpu_lora.py --base /base --adapter /output/cancelled train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --checkpoint /output/cancelled.safetensors >"$work/cancelled.json" 2>"$work/cancelled.log" &
+trainer=$!
+for ((attempt=0; attempt < 300; attempt++)); do
+  if grep -q '"event": "optimizer_step"' "$work/cancelled.log"; then
+    break
+  fi
+  if ! kill -0 "$trainer" 2>/dev/null; then
+    cat "$work/cancelled.log" >&2
+    exit 1
+  fi
+  sleep 0.05
+done
+if ! grep -q '"event": "optimizer_step"' "$work/cancelled.log"; then
+  if [[ -s "$work/trainer.cid" ]]; then
+    docker kill --signal TERM "$(cat "$work/trainer.cid")" >/dev/null
+  fi
+  wait "$trainer" || true
+  printf '%s\n' 'Trainer failed to reach its first optimizer step.' >&2
+  exit 1
+fi
+docker kill --signal TERM "$(cat "$work/trainer.cid")" >/dev/null
+cancel_status=0
+wait "$trainer" || cancel_status=$?
+test "$cancel_status" = 143
+test ! -e "$work/artifacts/cancelled"
+cancel_sha=$(digest "$work/artifacts/cancelled.safetensors")
+run "$artifact_mount" --adapter /output/cancel-resumed train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --resume /fixture/artifacts/cancelled.safetensors --resume-sha256 "$cancel_sha" \
+  >"$work/cancel-resumed.json"
+python3 - "$work/cancelled.json" "$work/cancel-resumed.json" "$work/train.json" "$cancel_sha" <<'PY'
+import json
+import sys
+from pathlib import Path
+cancelled, resumed, uninterrupted = [json.loads(Path(p).read_bytes()) for p in sys.argv[1:4]]
+step = cancelled["completed_steps"]
+assert 1 <= step <= 12 and cancelled["next_row"] == step % 4
+assert cancelled["checkpoint_sha256"] == sys.argv[4]
+assert resumed["start_step"] == step
+assert resumed["loss"] == uninterrupted["loss"] and resumed["adapter"] == uninterrupted["adapter"]
+print(f"SIGTERM saved step {step}. Fresh resume matched the uninterrupted run.")
+PY
