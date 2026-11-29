@@ -121,11 +121,22 @@ copies the verified checkpoint into the new private attempt directory.
 Missing or corrupted bytes cause the resumed attempt to fail before Docker
 launches it.
 
+Set `GRIDHELM_MLFLOW_TRAINING_EXPERIMENT` to the experiment number and
+`GRIDHELM_MLFLOW_URL` to its private loopback HTTP endpoint. The controller
+links one MLflow run to the Gridhelm job. The job status and the portal show
+its ID when associated. Tags contain only job and dataset IDs, the pinned
+base and recipe, and the training digest. If a create response is lost,
+the controller searches for the original run. If no run appears, tracking
+remains pending and the job keeps its Gridhelm state.
+
 ## Scope
 
 The reload prompt is one of the training rows. The captured response tests
 adapter usability. Held-out scoring, promotion thresholds and the MLflow
 candidate record are M5.7 work. The managed pilot covers admission, serving
-reservation protection, controller reconnect, job completion and cancellation.
-Abrupt loss and MLflow run identity remain open. Unsloth
-and GPU qualification require a separately authorized environment.
+reservation protection, controller and worker reconnect, job completion,
+cancellation and verified resume. Abrupt loss before a checkpoint records a
+failed attempt and releases resources after Docker confirms exit. Resume
+requires a verified checkpoint. MLflow identity persisted across restart and
+resume. Unsloth and GPU qualification require a separately authorized
+environment.

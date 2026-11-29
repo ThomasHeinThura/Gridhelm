@@ -23,6 +23,7 @@ import (
 	"github.com/ThomasHeinThura/gridhelm/internal/server"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	"github.com/ThomasHeinThura/gridhelm/plugins/gateway/litellm"
+	"github.com/ThomasHeinThura/gridhelm/plugins/tracing/mlflow"
 	agentv1 "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
 
@@ -139,6 +140,30 @@ func run(ctx context.Context, path string) error {
 		projectServer := &http.Server{Handler: projects, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 25 * time.Second}
 		defer projectServer.Close()
 		go func() { errs <- projectServer.Serve(projectListen) }()
+	}
+	if experiment := os.Getenv("GRIDHELM_MLFLOW_TRAINING_EXPERIMENT"); experiment != "" {
+		client, err := mlflow.New(os.Getenv("GRIDHELM_MLFLOW_URL"), experiment)
+		if err != nil {
+			return err
+		}
+		loop, stop := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-loop.Done():
+					return
+				case <-ticker.C:
+					if err := db.ReconcileTrainingRun(loop, client); err != nil && loop.Err() == nil {
+						log.Printf("training tracking reconciliation: %v", err)
+					}
+				}
+			}
+		}()
+		defer func() { stop(); <-done }()
 	}
 	if os.Getenv("GRIDHELM_LOCAL_DOCKER") == "1" {
 		for _, listener := range []net.Listener{grpcListener, httpListener} {

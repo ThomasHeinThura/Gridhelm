@@ -8,6 +8,7 @@ type TrainingJob = {
   id: string;
   dataset_id: string;
   checkpoint_sha256?: string;
+  mlflow_run_id?: string;
   state: 'queued' | 'assigned' | 'cancelling' | 'cancelled' | 'succeeded' | 'failed';
 };
 
@@ -116,6 +117,7 @@ export function TrainingJobs({
                 </summary>
                 <p>Job <code>{job.id}</code></p>
                 <p>Dataset version <code>{job.dataset_id}</code></p>
+                {job.mlflow_run_id && <p>MLflow run <code>{job.mlflow_run_id}</code></p>}
                 {project.role === 'manager' && (job.state === 'queued' || job.state === 'assigned') && (
                   <Button type="button" disabled={busy || !!jobs.error} onClick={() => change(job)}>
                     {job.state === 'queued' ? 'Cancel queued job' : 'Cancel assigned job'}

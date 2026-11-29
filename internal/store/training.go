@@ -33,6 +33,7 @@ type TrainingJob struct {
 	DatasetID        string    `json:"dataset_id"`
 	Recipe           string    `json:"recipe"`
 	BaseRevision     string    `json:"base_revision"`
+	MLflowRunID      string    `json:"mlflow_run_id,omitempty"`
 	AttemptID        string    `json:"attempt_id,omitempty"`
 	CheckpointSHA256 string    `json:"checkpoint_sha256,omitempty"`
 	TrainSHA256      string    `json:"train_sha256"`
@@ -44,12 +45,12 @@ type TrainingJob struct {
 const latestTrainingAttempt = " FROM training_attempts WHERE job_id=training_jobs.id ORDER BY started_at DESC,id DESC LIMIT 1"
 const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at," +
 	"coalesce((SELECT id::text" + latestTrainingAttempt + "),'')," +
-	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),'')"
+	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),''),coalesce(mlflow_run_id,'')"
 
 func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
 	var job TrainingJob
 	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
-		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256)
+		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256, &job.MLflowRunID)
 	return job, err
 }
 

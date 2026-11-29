@@ -362,8 +362,12 @@ after Docker confirms it. It checks output files against the trainer's
 reported digests before recording a result or a recoverable checkpoint.
 A resume request pins the checkpoint digest and allocates a new attempt
 for the same job on the worker that owns the checkpoint. That worker stages
-and verifies the previous bytes before creating the container. MLflow run
-identity remains a separate gate.
+and verifies the previous bytes before creating the container. The controller
+associates one MLflow run with the job after its first attempt is recorded.
+It searches by the stable job tag, verifies the immutable input tags and
+claims the outbound create before sending it. An ambiguous result is
+reconciled by readback. A resumed attempt retains the same run ID, and the
+trainer stays offline. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a
