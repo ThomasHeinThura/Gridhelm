@@ -93,3 +93,7 @@ Implementation `882c7db275fd8b2835d52e393be8d9105d3537c4`. On the MacBook local 
 `make test-portal` passed 14 Chrome cases with six opt-in checks skipped. A project manager registered a four-row training split, queued a job using the keyboard at 375 px, reloaded and cancelled it. A viewer saw the cancelled job and could neither submit nor cancel. Another-project list and detail calls were denied.
 
 The normal OIDC CLI listener passed `training submit`, `list`, `status` and `cancel`. Identical submissions shared one ID. A changed dataset under the same key returned HTTP 409. An authorized member of a second project could neither read the original job nor queue its dataset. A server process restart preserved the exact queued job response. Repeated cancellation was idempotent and replay preserved the cancelled state. The disposable project rows, split files and token were removed. M5.6 remains open for worker attempts, reservations, running cancellation, resume and MLflow identity.
+
+### Runner cancellation verification · 29 November 2026
+
+Implementation `648f4f1e22a1ed4c92e56f0308fb1181062fa191`. The MacBook Docker Linux arm64 `make test-cpu-lora` sent SIGTERM to a running trainer after an optimizer step. The container returned 143, persisted a verified step-2 checkpoint and left no adapter in the cancelled output path. An independent container resumed and matched all losses and both adapter digests. PostgreSQL-backed `make test lint` passed. Managed worker cancellation, crash recovery, admission and MLflow run identity remain open.
