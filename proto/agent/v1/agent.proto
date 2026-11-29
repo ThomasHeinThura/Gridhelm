@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+package gridhelm.agent.v1;
+
+option go_package = "github.com/ThomasHeinThura/gridhelm/proto/agent/v1;agentv1";
+
+service AgentService {
+  rpc Connect(stream Heartbeat) returns (stream HeartbeatAck);
+}
+
+message Heartbeat {
+  string node_name = 1;
+  repeated Device devices = 2;
+  int64 memory_total_bytes = 3;
+  int64 memory_used_bytes = 4;
+  string agent_version = 5;
+  // Preserve the last known devices when the probe fails.
+  bool gpu_inventory_unavailable = 6;
+  ExternalModels external_models = 7;
+}
+
+message Device {
+  string hardware_id = 1;
+  int32 index = 2;
+  string model = 3;
+  // Unavailable for some GPUs, including unified-memory devices.
+  optional int64 memory_total_bytes = 4;
+}
+
+message HeartbeatAck {}
+
+// Present only after a successful read-only GET /v1/models.
+message ExternalModels {
+  repeated string ids = 1;
+}
+
+// Opt-in local Docker control. Inventory-only agents keep using Connect.
+service LocalDockerService {
+  rpc Sync(WorkerSample) returns (DesiredContainer);
+  rpc Activate(ActivationRequest) returns (DesiredContainer);
+}
+message WorkerSample {
+  string node = 1;
+  int64 available_memory = 2;
+  int64 available_disk = 3;
+  string deployment_id = 4;
+  bool stopping = 5;
+  string state = 6;
+  string detail = 7;
+  string endpoint = 8;
+  string profile_revision = 9;
+  int64 download_bytes = 10;
+  int64 generation = 11;
+  string activation_endpoint = 12;
+  string proxy_endpoint = 13;
+}
+message DesiredContainer {
+  string id = 1;
+  bool stop = 2;
+  int64 memory_bytes = 3;
+  int64 disk_bytes = 4;
+  string profile_revision = 5;
+  bool drain = 6;
+  string mode = 7;
+  int32 idle_seconds = 8;
+  int32 queue_limit = 9;
+  int32 startup_seconds = 10;
+  bool active = 11;
+  int64 generation = 12;
+  string activation_key = 13;
+}
+
+// Available on the TLS listener only. The worker keeps its private key.
+service Enrollment {
+  rpc Join(JoinRequest) returns (JoinReply);
+}
+message JoinRequest {
+  string node = 1;
+  string token = 2;
+  bytes csr_der = 3;
+}
+message JoinReply {
+  bytes certificate_der = 1;
+}
+
+message ActivationRequest { string node = 1; string deployment_id = 2; int64 generation = 3; }

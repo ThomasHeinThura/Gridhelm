@@ -1,0 +1,161 @@
+name: gridhelm-dev
+
+services:
+  postgres:
+    extends: {file: docker-compose.dev.yml, service: postgres}
+    environment:
+      POSTGRES_PASSWORD: ${CONTROL_DB_PASSWORD:?run make dev-env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run make dev-env}
+      M2_DB_PASSWORD: ${M2_DB_PASSWORD:?run make dev-env}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:?run make dev-env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?run make dev-env}
+    volumes:
+      - ./examples/dev/databases.sql:/docker-entrypoint-initdb.d/10-databases.sql:ro
+
+  identity:
+    image: quay.io/keycloak/keycloak:26.7.3@sha256:29be7252db0a106f1cd2ac17b9a56ff2668073da645638a38b9fc67deeb2d6c4
+    command: [start-dev, --import-realm]
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /realms/gridhelm/.well-known/openid-configuration HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == *" 200 "* ]]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    mem_limit: 768m
+    ports: ["127.0.0.1:18085:8080"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: http://127.0.0.1:18085
+      GRIDHELM_PORTAL_CLIENT_SECRET: ${GRIDHELM_PORTAL_CLIENT_SECRET:?run make dev-env}
+      GRIDHELM_OPERATOR_PASSWORD: ${GRIDHELM_OPERATOR_PASSWORD:?run make dev-env}
+      GRIDHELM_VIEWER_PASSWORD: ${GRIDHELM_VIEWER_PASSWORD:?run make dev-env}
+    volumes:
+      - ./examples/dev/gridhelm-realm.json:/opt/keycloak/data/import/gridhelm-realm.json:ro
+
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  server:
+    build: .
+    image: gridhelm-dev-control:local
+    network_mode: host
+    command: [/usr/local/bin/gridhelm-server]
+    environment:
+      GRIDHELM_DATABASE_URL: postgres://gridhelm_app:${APP_DB_PASSWORD}@127.0.0.1:55432/gridhelm?sslmode=disable
+      GRIDHELM_HTTP_ADDR: 127.0.0.1:18083
+      GRIDHELM_SERVER_URL: http://127.0.0.1:18083
+      GRIDHELM_GRPC_ADDR: 127.0.0.1:19083
+      GRIDHELM_PROJECT_ADDR: 127.0.0.1:18090
+      GRIDHELM_LOCAL_DOCKER: "1"
+      GRIDHELM_LOCAL_GATEWAY: http://127.0.0.1:14000
+      GRIDHELM_PROMETHEUS_URL: http://127.0.0.1:19095
+      GRIDHELM_MLFLOW_URL: http://127.0.0.1:15050
+      GRIDHELM_PORTAL_DIR: /portal
+      GRIDHELM_OIDC_ISSUER: http://127.0.0.1:18085/realms/gridhelm
+      GRIDHELM_OIDC_AUDIENCE: gridhelm
+      GRIDHELM_PORTAL_CLIENT_SECRET: ${GRIDHELM_PORTAL_CLIENT_SECRET}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+    volumes: ["./build/portal:/portal:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      identity: {condition: service_healthy}
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/gridhelm", "nodes"]
+      interval: 5s
+      timeout: 4s
+      retries: 40
+
+  worker:
+    build: {context: ., target: local-worker}
+    image: gridhelm-dev-worker:local
+    environment:
+      GRIDHELM_NODE_NAME: ops-worker
+      GRIDHELM_SERVER_ADDR: host.docker.internal:19083
+      GRIDHELM_LOCAL_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME}_engines
+      GRIDHELM_DOCKER_PROFILE: qwen3-0.6b-vllm-cpu
+      GRIDHELM_ACTIVATION_PROXY: "1"
+    ports: ["127.0.0.1::11435"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - model-cache:/cache
+    networks: [engines]
+    depends_on:
+      server: {condition: service_healthy}
+
+  standby:
+    image: gridhelm-dev-worker:local
+    pull_policy: never
+    environment:
+      GRIDHELM_NODE_NAME: standby-worker
+      GRIDHELM_SERVER_ADDR: host.docker.internal:19083
+      GRIDHELM_LOCAL_DOCKER_NETWORK: ${COMPOSE_PROJECT_NAME}_engines
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - standby-cache:/cache
+    networks: [engines]
+    depends_on:
+      worker: {condition: service_started}
+
+  # Pull the exact engine images. Gridhelm starts replicas with the verified cache and limits.
+  vllm-image:
+    profiles: [model-images]
+    image: vllm/vllm-openai-cpu@sha256:b520027f79d524e7254b7cb652efbf8f8e05fa792df650c3f3e382a708f889f9
+    entrypoint: [/bin/true]
+    network_mode: none
+  ollama-image:
+    profiles: [model-images]
+    image: ollama/ollama@sha256:f478761c18fea69b1624e095bce0f8aab06825d09ccabcd0f88828db0df185ce
+    entrypoint: [/bin/true]
+    network_mode: none
+
+  gateway:
+    extends: {file: examples/m2/compose.yml, service: gateway}
+    environment:
+      DATABASE_URL: postgresql://gateway:${M2_DB_PASSWORD}@postgres:5432/gateway
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness',timeout=3)"]
+      interval: 5s
+      retries: 30
+  collector:
+    extends: {file: examples/m2/compose.yml, service: collector}
+  prometheus:
+    extends: {file: examples/m3/compose.yml, service: prometheus}
+  mlflow:
+    build: ./examples/dev/mlflow
+    image: gridhelm-dev-mlflow:local
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
+      interval: 5s
+      retries: 30
+    command: [mlflow, server, --host, 0.0.0.0, --port, "5000", --workers, "1",
+      --allowed-hosts, "127.0.0.1:*,localhost:*,host.docker.internal:*",
+      --artifacts-destination, /data/artifacts]
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql+pg8000://mlflow:${MLFLOW_DB_PASSWORD}@postgres:5432/mlflow
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports: ["127.0.0.1:15050:5000"]
+    volumes: ["tracking:/data"]
+
+networks:
+  engines:
+volumes:
+  postgres-data:
+  metrics:
+  tracking:
+  model-cache:
+  standby-cache:

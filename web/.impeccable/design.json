@@ -1,0 +1,456 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T13:39:26.234635+00:00",
+  "title": "Gridhelm portal design system",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": [
+          "oklch(15% 0.0615 264.25)",
+          "oklch(27% 0.1128 264.25)",
+          "oklch(39% 0.1641 264.25)",
+          "oklch(51% 0.2051 264.25)",
+          "oklch(63% 0.2051 264.25)",
+          "oklch(75% 0.1641 264.25)",
+          "oklch(87% 0.0923 264.25)",
+          "oklch(95% 0.0369 264.25)"
+        ]
+      },
+      "accent-soft": {
+        "role": "primary",
+        "displayName": "Accent Soft",
+        "tonalRamp": [
+          "oklch(15% 0.0055 269.09)",
+          "oklch(27% 0.0100 269.09)",
+          "oklch(39% 0.0146 269.09)",
+          "oklch(51% 0.0182 269.09)",
+          "oklch(63% 0.0182 269.09)",
+          "oklch(75% 0.0146 269.09)",
+          "oklch(87% 0.0082 269.09)",
+          "oklch(95% 0.0033 269.09)"
+        ]
+      },
+      "accent-hover": {
+        "role": "primary",
+        "displayName": "Accent Hover",
+        "tonalRamp": [
+          "oklch(15% 0.0572 263.85)",
+          "oklch(27% 0.1048 263.85)",
+          "oklch(39% 0.1524 263.85)",
+          "oklch(51% 0.1906 263.85)",
+          "oklch(63% 0.1906 263.85)",
+          "oklch(75% 0.1524 263.85)",
+          "oklch(87% 0.0858 263.85)",
+          "oklch(95% 0.0343 263.85)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Rail",
+        "tonalRamp": [
+          "oklch(15% 0.0082 259.98)",
+          "oklch(27% 0.0150 259.98)",
+          "oklch(39% 0.0218 259.98)",
+          "oklch(51% 0.0273 259.98)",
+          "oklch(63% 0.0273 259.98)",
+          "oklch(75% 0.0218 259.98)",
+          "oklch(87% 0.0123 259.98)",
+          "oklch(95% 0.0049 259.98)"
+        ]
+      },
+      "rail-active": {
+        "role": "neutral",
+        "displayName": "Rail Active",
+        "tonalRamp": [
+          "oklch(15% 0.0152 260.62)",
+          "oklch(27% 0.0279 260.62)",
+          "oklch(39% 0.0406 260.62)",
+          "oklch(51% 0.0508 260.62)",
+          "oklch(63% 0.0508 260.62)",
+          "oklch(75% 0.0406 260.62)",
+          "oklch(87% 0.0228 260.62)",
+          "oklch(95% 0.0091 260.62)"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15% 0.0009 264.54)",
+          "oklch(27% 0.0016 264.54)",
+          "oklch(39% 0.0023 264.54)",
+          "oklch(51% 0.0029 264.54)",
+          "oklch(63% 0.0029 264.54)",
+          "oklch(75% 0.0023 264.54)",
+          "oklch(87% 0.0013 264.54)",
+          "oklch(95% 0.0005 264.54)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0.00)",
+          "oklch(27% 0.0000 0.00)",
+          "oklch(39% 0.0000 0.00)",
+          "oklch(51% 0.0000 0.00)",
+          "oklch(63% 0.0000 0.00)",
+          "oklch(75% 0.0000 0.00)",
+          "oklch(87% 0.0000 0.00)",
+          "oklch(95% 0.0000 0.00)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0075 258.35)",
+          "oklch(27% 0.0137 258.35)",
+          "oklch(39% 0.0199 258.35)",
+          "oklch(51% 0.0249 258.35)",
+          "oklch(63% 0.0249 258.35)",
+          "oklch(75% 0.0199 258.35)",
+          "oklch(87% 0.0112 258.35)",
+          "oklch(95% 0.0045 258.35)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15% 0.0082 256.17)",
+          "oklch(27% 0.0150 256.17)",
+          "oklch(39% 0.0218 256.17)",
+          "oklch(51% 0.0272 256.17)",
+          "oklch(63% 0.0272 256.17)",
+          "oklch(75% 0.0218 256.17)",
+          "oklch(87% 0.0123 256.17)",
+          "oklch(95% 0.0049 256.17)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "tonalRamp": [
+          "oklch(15% 0.0031 261.79)",
+          "oklch(27% 0.0057 261.79)",
+          "oklch(39% 0.0083 261.79)",
+          "oklch(51% 0.0104 261.79)",
+          "oklch(63% 0.0104 261.79)",
+          "oklch(75% 0.0083 261.79)",
+          "oklch(87% 0.0047 261.79)",
+          "oklch(95% 0.0019 261.79)"
+        ]
+      },
+      "control-border": {
+        "role": "neutral",
+        "displayName": "Control Border",
+        "tonalRamp": [
+          "oklch(15% 0.0096 259.57)",
+          "oklch(27% 0.0176 259.57)",
+          "oklch(39% 0.0255 259.57)",
+          "oklch(51% 0.0319 259.57)",
+          "oklch(63% 0.0319 259.57)",
+          "oklch(75% 0.0255 259.57)",
+          "oklch(87% 0.0144 259.57)",
+          "oklch(95% 0.0057 259.57)"
+        ]
+      },
+      "positive": {
+        "role": "status",
+        "displayName": "Positive",
+        "tonalRamp": [
+          "oklch(15% 0.0285 159.40)",
+          "oklch(27% 0.0523 159.40)",
+          "oklch(39% 0.0761 159.40)",
+          "oklch(51% 0.0951 159.40)",
+          "oklch(63% 0.0951 159.40)",
+          "oklch(75% 0.0761 159.40)",
+          "oklch(87% 0.0428 159.40)",
+          "oklch(95% 0.0171 159.40)"
+        ]
+      },
+      "positive-soft": {
+        "role": "status",
+        "displayName": "Positive Soft",
+        "tonalRamp": [
+          "oklch(15% 0.0045 158.25)",
+          "oklch(27% 0.0082 158.25)",
+          "oklch(39% 0.0119 158.25)",
+          "oklch(51% 0.0149 158.25)",
+          "oklch(63% 0.0149 158.25)",
+          "oklch(75% 0.0119 158.25)",
+          "oklch(87% 0.0067 158.25)",
+          "oklch(95% 0.0027 158.25)"
+        ]
+      },
+      "transition": {
+        "role": "status",
+        "displayName": "Transition",
+        "tonalRamp": [
+          "oklch(15% 0.0290 75.86)",
+          "oklch(27% 0.0531 75.86)",
+          "oklch(39% 0.0772 75.86)",
+          "oklch(51% 0.0965 75.86)",
+          "oklch(63% 0.0965 75.86)",
+          "oklch(75% 0.0772 75.86)",
+          "oklch(87% 0.0434 75.86)",
+          "oklch(95% 0.0174 75.86)"
+        ]
+      },
+      "transition-soft": {
+        "role": "status",
+        "displayName": "Transition Soft",
+        "tonalRamp": [
+          "oklch(15% 0.0094 84.59)",
+          "oklch(27% 0.0172 84.59)",
+          "oklch(39% 0.0250 84.59)",
+          "oklch(51% 0.0312 84.59)",
+          "oklch(63% 0.0312 84.59)",
+          "oklch(75% 0.0250 84.59)",
+          "oklch(87% 0.0140 84.59)",
+          "oklch(95% 0.0056 84.59)"
+        ]
+      },
+      "idle": {
+        "role": "status",
+        "displayName": "Idle",
+        "tonalRamp": [
+          "oklch(15% 0.0156 258.70)",
+          "oklch(27% 0.0286 258.70)",
+          "oklch(39% 0.0416 258.70)",
+          "oklch(51% 0.0520 258.70)",
+          "oklch(63% 0.0520 258.70)",
+          "oklch(75% 0.0416 258.70)",
+          "oklch(87% 0.0234 258.70)",
+          "oklch(95% 0.0094 258.70)"
+        ]
+      },
+      "idle-soft": {
+        "role": "status",
+        "displayName": "Idle Soft",
+        "tonalRamp": [
+          "oklch(15% 0.0035 264.51)",
+          "oklch(27% 0.0064 264.51)",
+          "oklch(39% 0.0092 264.51)",
+          "oklch(51% 0.0116 264.51)",
+          "oklch(63% 0.0116 264.51)",
+          "oklch(75% 0.0092 264.51)",
+          "oklch(87% 0.0052 264.51)",
+          "oklch(95% 0.0021 264.51)"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "tonalRamp": [
+          "oklch(15% 0.0437 24.29)",
+          "oklch(27% 0.0800 24.29)",
+          "oklch(39% 0.1164 24.29)",
+          "oklch(51% 0.1455 24.29)",
+          "oklch(63% 0.1455 24.29)",
+          "oklch(75% 0.1164 24.29)",
+          "oklch(87% 0.0655 24.29)",
+          "oklch(95% 0.0262 24.29)"
+        ]
+      },
+      "danger-border": {
+        "role": "status",
+        "displayName": "Danger Border",
+        "tonalRamp": [
+          "oklch(15% 0.0118 17.99)",
+          "oklch(27% 0.0216 17.99)",
+          "oklch(39% 0.0314 17.99)",
+          "oklch(51% 0.0393 17.99)",
+          "oklch(63% 0.0393 17.99)",
+          "oklch(75% 0.0314 17.99)",
+          "oklch(87% 0.0177 17.99)",
+          "oklch(95% 0.0071 17.99)"
+        ]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Focus",
+        "tonalRamp": [
+          "oklch(15% 0.0547 263.77)",
+          "oklch(27% 0.1002 263.77)",
+          "oklch(39% 0.1458 263.77)",
+          "oklch(51% 0.1822 263.77)",
+          "oklch(63% 0.1822 263.77)",
+          "oklch(75% 0.1458 263.77)",
+          "oklch(87% 0.0820 263.77)",
+          "oklch(95% 0.0328 263.77)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Page titles."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Selected resource headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Compact panel headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default body text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Visible form labels."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Identifiers, endpoints and schema paths."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "control-state",
+        "value": "120ms ease-out",
+        "purpose": "Button background and border transitions."
+      },
+      {
+        "name": "workspace-enter",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Workspace entry uses clip-path from inset(0 0 10px) to inset(0)."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "none",
+        "purpose": "The reduced-motion media query disables animations and transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "wide",
+        "value": "1600px"
+      },
+      {
+        "name": "compact-desktop",
+        "value": "1150px"
+      },
+      {
+        "name": "header-navigation",
+        "value": "850px"
+      },
+      {
+        "name": "stacked",
+        "value": "600px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Preview placement.",
+      "html": "<button class=\"ds-button-primary\">Preview placement</button>",
+      "css": ".ds-button-primary{min-height:38px;border:1px solid #7d899c;border-radius:7px;padding:8px 14px;font:600 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background-color 120ms ease-out,border-color 120ms ease-out;background:var(--accent,#2455d6);color:var(--surface,#fff);border-color:var(--accent,#2455d6);}.ds-button-primary:hover{background:#1947bc;}.ds-button-primary:focus-visible{outline:3px solid #3d6fe1;outline-offset:3px;}.ds-button-primary:disabled{opacity:.55;cursor:default;} @media(prefers-reduced-motion:reduce){.ds-button-primary{transition:none;}}"
+    },
+    {
+      "name": "Secondary button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Refresh.",
+      "html": "<button class=\"ds-button-secondary\">Refresh</button>",
+      "css": ".ds-button-secondary{min-height:38px;border:1px solid #7d899c;border-radius:7px;padding:8px 14px;font:600 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background-color 120ms ease-out,border-color 120ms ease-out;background:var(--surface,#fff);color:var(--ink,#222a36);}.ds-button-secondary:hover{background:#f1f4f9;border-color:#a7b4c7;}.ds-button-secondary:focus-visible{outline:3px solid #3d6fe1;outline-offset:3px;}.ds-button-secondary:disabled{opacity:.55;cursor:default;} @media(prefers-reduced-motion:reduce){.ds-button-secondary{transition:none;}}"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Stop deployment.",
+      "html": "<button class=\"ds-button-danger\">Stop deployment</button>",
+      "css": ".ds-button-danger{min-height:38px;border:1px solid #7d899c;border-radius:7px;padding:8px 14px;font:600 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background-color 120ms ease-out,border-color 120ms ease-out;background:var(--surface,#fff);color:#a23434;border-color:#d9b7b7;}.ds-button-danger:hover{background:#f1f4f9;}.ds-button-danger:focus-visible{outline:3px solid #3d6fe1;outline-offset:3px;}.ds-button-danger:disabled{opacity:.55;cursor:default;} @media(prefers-reduced-motion:reduce){.ds-button-danger{transition:none;}}"
+    },
+    {
+      "name": "Labeled field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Visible label and native text input.",
+      "html": "<label class=\"ds-field\">Deployment name<input class=\"ds-input\" placeholder=\"model-serving\" /></label>",
+      "css": ".ds-field{display:grid;gap:6px;font:550 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;color:var(--ink,#222a36);}.ds-input{width:100%;min-width:0;min-height:40px;padding:9px 12px;border:1px solid #7d899c;border-radius:7px;background:var(--surface,#fff);color:var(--ink,#222a36);font:inherit;caret-color:var(--accent,#2455d6);}.ds-input::placeholder{color:#6c7685;opacity:1;}.ds-input:focus-visible{outline:3px solid #3d6fe1;outline-offset:3px;}"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "navigation-active",
+      "description": "Graphite rail destinations with an explicit active page.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Main navigation\"><a class=\"ds-nav-link\" href=\"#nodes\" aria-current=\"page\">Nodes &amp; deployments</a><a class=\"ds-nav-link\" href=\"#projects\">Projects &amp; keys</a></nav>",
+      "css": ".ds-nav{display:grid;gap:4px;background:var(--rail,#1b2330);padding:16px;font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;}.ds-nav-link{color:#bac6d8;text-decoration:none;padding:12px;border-radius:7px;font-size:13px;font-weight:500;}.ds-nav-link:hover{color:#fff;background:#263245;}.ds-nav-link[aria-current]{background:#34445f;color:#fff;}.ds-nav-link:focus-visible{outline:3px solid #3d6fe1;outline-offset:3px;}"
+    },
+    {
+      "name": "Ready status",
+      "kind": "chip",
+      "refersTo": "status-ready",
+      "description": "Text-bearing lifecycle status.",
+      "html": "<span class=\"ds-status\" role=\"status\">ready</span>",
+      "css": ".ds-status{display:inline-flex;padding:3px 9px;border-radius:5px;background:var(--positive-soft,#eaf5ee);color:var(--positive,#26734f);font:600 11px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;white-space:nowrap;}"
+    },
+    {
+      "name": "Resource card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Bordered surface for related operational readings.",
+      "html": "<section class=\"ds-card\"><h3 class=\"ds-card-title\">Resource samples</h3><dl class=\"ds-readings\"><dt class=\"ds-reading-label\">GPUs detected</dt><dd class=\"ds-reading-value\">Unavailable</dd></dl></section>",
+      "css": ".ds-card{min-width:0;background:var(--surface,#fff);border:1px solid var(--line,#e0e4eb);border-radius:var(--radius,12px);padding:20px;color:var(--ink,#222a36);font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;}.ds-card-title{margin:0;font-size:15px;font-weight:650;letter-spacing:-.01em;}.ds-readings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:baseline;gap:8px 16px;margin:20px 0 0;font-size:12px;}.ds-reading-label{color:var(--muted,#606b7a);}.ds-reading-value{margin:0;text-align:right;font-weight:550;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;} @media(max-width:600px){.ds-card{padding:20px 16px;}}"
+    },
+    {
+      "name": "Memory meter",
+      "kind": "custom",
+      "refersTo": "memory-meter",
+      "description": "Capacity meter with an explicit available-memory label.",
+      "html": "<meter class=\"ds-meter\" min=\"0\" max=\"100\" value=\"65\" aria-label=\"Available host memory\">65%</meter>",
+      "css": ".ds-meter{display:block;width:100%;height:6px;appearance:none;border:0;background:#e1e8f7;border-radius:3px;overflow:hidden;}.ds-meter::-webkit-meter-bar{background:#e1e8f7;border:0;border-radius:3px;}.ds-meter::-webkit-meter-optimum-value{background:#4970c9;border-radius:3px;}.ds-meter::-moz-meter-bar{background:#4970c9;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Technical Specification Index",
+    "overview": "Gridhelm uses the clarity and density of a technical specification index. A graphite navigation rail anchors a near-white working canvas, Barlow Semibold establishes the title hierarchy, and cobalt identifies primary actions and selection. Grouped readings, aligned values and restrained containers keep the operator’s attention on infrastructure state.\n\nThe maintainer requested a premium, modern portal and delegated the visual direction. This document records the implemented system in [the stylesheet](src/style.css) and the React components. The earlier warm-white direction resolves in the implementation to a cool near-white canvas. The reproducible direction reference remains `seed:9c68e51a59f34093`, with the sixth grounded direction assigned under delegated design authority.",
+    "keyCharacteristics": [
+      "Graphite navigation with a near-white working canvas.",
+      "Barlow Semibold titles, platform-sans controls and tabular data numerals.",
+      "Bordered resource panels, compact data rows and explicit textual states.",
+      "Wrapping navigation and stacked forms on narrow screens."
+    ],
+    "rules": [
+      {
+        "name": "The State Text Rule",
+        "body": "Pair state color with visible text so readiness, transitions and unavailable samples remain explicit.",
+        "section": "colors"
+      },
+      {
+        "name": "The Title Hierarchy Rule",
+        "body": "Use Barlow Semibold for page and resource titles, with platform sans for compact section headings, controls and data.",
+        "section": "typography"
+      },
+      {
+        "name": "The Surface Boundary Rule",
+        "body": "Use thin borders and tonal fills to separate working areas and preserve the flat resource-panel hierarchy.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep readiness, freshness, loading and unavailable values explicit in text.",
+      "Do use tabular numerals for resource readings and aligned definition lists.",
+      "Do preserve visible labels, cobalt focus outlines and the skip link.",
+      "Do stack forms and keep wide tables in their scrolling container at narrow widths.",
+      "Do honor reduced-motion preferences and self-host the licensed title font."
+    ],
+    "donts": [
+      "Don't communicate lifecycle state through color alone.",
+      "Don't remove the named deployment and node from the stop confirmation.",
+      "Don't let long identifiers or endpoint strings force the page wider than its viewport."
+    ]
+  }
+}

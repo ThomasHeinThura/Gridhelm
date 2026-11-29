@@ -2,12 +2,20 @@
 
 | | |
 |---|---|
-| Status | Draft 0.1 |
+| Status | Design baseline 0.2 · M0 implemented · M1 Docker vLLM CPU pilot passed, GB10 qualification open · M2 single-gateway MacBook pilot passed · M3 MacBook control center qualified · M4 MacBook on-demand profile qualified · M5 active · M6–M10 planned |
 | Date | 29 November 2026 |
 | Scope | Architecture, data model, plugin contracts, agent protocol, MVP |
 
 This document describes how Gridhelm is built. The [README](../README.md) says what it is
-and which tools inspired it. Anything marked **Open** is undecided.
+and which tools inspired it. The [editable architecture diagram](architecture.excalidraw)
+shows the local M0 stack and the planned integrations. The
+[gateway design](gateway-design.md) specifies capability selection and qualification.
+
+The [pre-M1 review and delivery plan](implementation-plan.md) defines the implementation order, storage lifecycle, release-specific feature tests and Portal acceptance journeys.
+
+The [feature specification](features.md) defines Portal choices, experiment metrics and identity. The [operator workflows](workflow.md) describe training, comparison and publication.
+
+The [delivery plan](../tasks/plan.md) adds a MacBook CPU LoRA profile using Transformers and PEFT alongside the separately qualified Unsloth GPU profile. The catalog combines curated entries with public Hub discovery. GPUStack supplies workflow references. Gridhelm owns worker downloads and deployment decisions. The initial release targets single-site recovery with one active controller.
 
 ## 1. Goals and non-goals
 
@@ -15,40 +23,57 @@ and which tools inspired it. Anything marked **Open** is undecided.
 
 1. One portal, one API and one CLI for the whole lifecycle: download → deploy → route →
    trace → evaluate → fine-tune → redeploy.
-2. Run any model on any supported engine (vLLM, SGLang, llama.cpp, TensorRT-LLM) with one
-   command, and swap models on demand when memory is short.
-3. Every deployment sits behind an AI gateway with policy, and every call is traceable.
+2. Deploy a compatible model revision and engine profile with one command, with
+   on-demand activation where a measured memory budget permits.
+3. Publish client-facing model names through one policy-enforcing gateway per environment
+   and correlate gateway requests with operational telemetry.
 4. Show infrastructure health and performance (GPU, memory, tokens per second, queue,
    errors) next to the models that cause it.
 5. Work on one node and on many nodes with many GPUs, without a rewrite.
-6. Replace or upgrade any external tool by changing one adapter.
-7. Stay Apache-2.0 end to end. No copyleft dependency is bundled.
+6. Replace or upgrade an integration through its adapter and a verified migration.
+7. License Gridhelm under Apache-2.0 and bundle only permissively licensed dependencies.
+   Separately deployed products retain their own licensing terms.
 
 **Non-goals**
 
 - Writing an inference engine, a trainer, a gateway, a trace store or a scheduler. Gridhelm
-  drives existing ones.
+  drives existing tools and owns placement and reservations on standalone Docker nodes.
 - Replacing Kubernetes. On clusters, Gridhelm runs on top of it.
 - Billing customers. Usage and chargeback reports stop at numbers.
 - Hiding the tools. Users can open MLflow, LiteLLM or WSO2 directly when they need to.
+
+### Build versus adopt
+
+Use Xinference directly for installations whose acceptance criteria end at catalog,
+multi-engine serving, replicas and inference benchmarks. Gridhelm earns its place
+when one operator must reserve fleet capacity for training alongside serving,
+compare a candidate against its base, promote it through a stable gateway alias,
+and trace the result back to the run. Evaluate an existing serving platform as an
+external endpoint before implementing equivalent management features. Assign one
+lifecycle owner per workload. [Xinference project](https://github.com/xorbitsai/inference)
 
 ## 2. Concepts
 
 | Concept | Meaning |
 |---|---|
-| **Node** | A machine running `gridhelm-agent`. Has one or more GPUs and a memory pool |
+| **Node** | A machine running `gridhelm-agent`. Has a memory pool and can report zero or more GPUs |
 | **Device** | One GPU, with its memory, utilisation and health. On unified-memory machines (DGX Spark) device memory and host memory are the same pool |
-| **Model** | A source artefact: Hugging Face repo and revision, local path, or MLflow registry version |
-| **ModelVersion** | One resolved, downloaded copy: exact revision, format (safetensors, GGUF), quantisation, size on disk, checksum |
-| **Engine profile** | How to serve a model on an engine: image, arguments, memory estimate, health check. Many profiles per model |
-| **Deployment** | Desired state: run ModelVersion X with profile Y on N replicas, with gateway route R. Modes: `always`, `on-demand`, `pinned` |
+| **Model** | Catalog entry with a human-readable model name and registered source |
+| **ModelVersion** | Immutable source revision and artifact identity, with format, quantisation, digest and provenance. Cache presence is tracked per node |
+| **Engine profile** | Qualified combination of engine image digest, model version, hardware, settings, memory budget and API capabilities |
+| **Deployment** | Desired replicas for one model version and profile. Run mode is `always` or `on-demand`. Placement may pin a deployment to a node |
 | **Replica** | One running engine process or container on one node |
-| **Route** | The gateway entry for a deployment: public model name, keys, budgets, rate limits, guardrails |
+| **Route** | Client-facing model alias, selected gateway, target deployment or approved targets, and required access/policy profile |
 | **Job** | A run-to-completion workload: download, fine-tune, evaluate, quantise, benchmark |
 | **Plugin** | An adapter that implements one contract (runtime, engine, trainer, gateway, tracing, metrics, storage) |
 
-All objects have an ID, a name, labels, a `spec` (desired) and a `status` (observed), in the
-style of Kubernetes resources.
+Managed resources have stable IDs and separate desired and observed state. The
+Portal leads with the model name. Engine, revision, quantisation and node appear
+in deployment details. A public alias such as `qwen3.8-27b` is a route identity.
+Each initial vLLM replica hosts one base model revision and serves concurrent
+requests. A catalog entry can exist without a deployment or a public route.
+An external endpoint can be observed and routed after qualification. Gridhelm
+does not start, stop or evict an externally managed workload. [vLLM serve options](https://docs.vllm.ai/en/stable/cli/serve/)
 
 ## 3. Components
 
@@ -72,13 +97,25 @@ style of Kubernetes resources.
                    engines · trainers · exporters (containers)
 ```
 
-- **gridhelm-server** is stateless apart from Postgres. Run one for a single node, or two or
-  more behind a load balancer with leader election for the reconciler.
-- **gridhelm-agent** dials out to the server, so nodes behind NAT or a firewall still join.
-  It reports devices and replicas, runs what the server assigns, and streams logs and
-  metrics endpoints. It keeps running its workloads if the server goes away.
-- **Portal** is a static build served by the server. It uses only the public API.
-- **CLI** (`gridhelm`) is a thin client over the same API.
+- **gridhelm-server** stores desired state and operation status in Postgres.
+  Start with one writer for the pilot. Active/passive reconciliation and
+  deployment fencing are prerequisites for a later HA control plane.
+- **gridhelm-agent** dials out, reports inventory and locally runs assigned
+  engine and trainer workloads. Joined nodes need a separate private serving
+  path from the gateway. Healthy running workloads keep serving through a
+  control-plane outage.
+- **Portal and CLI** use the same Gridhelm REST API. Use HTTPS for shared access
+  and SSE for operation updates when the portal is implemented.
+- **Pilot topology.** Put the agent, Docker and inference on the Spark. Put
+  Gridhelm Server, Postgres, LiteLLM, MLflow and the telemetry collector on CPU
+  infrastructure. A single-host Compose bundle is the local development topology.
+- **Ownership.** Gridhelm runs and tracks models. The selected gateway enforces
+  inference access, routing and policy. MLflow stores experiment and trace records.
+  Prometheus stores infrastructure and serving metrics.
+
+### Cluster and worker roles
+
+Use one logical CPU control plane per trust boundary. Support co-located and separate server/worker installations, and enroll Docker or Kubernetes clusters with stable identities. On Docker each node agent executes assignments. On Kubernetes one outbound cluster connector submits desired workloads through the cluster API. Kubernetes owns pod placement. Bind each distributed group to one cluster and persist its placement, ownership and generation. The [cluster orchestration design](cluster-orchestration.md) defines installation profiles, plugin boundaries, training data, the API explorer, benchmark views and staged acceptance.
 
 ## 4. Plugin model
 
@@ -91,6 +128,7 @@ type Runtime interface {           // runtime/v1 — where workloads run
     Start(ctx context.Context, w Workload) (Handle, error)
     Stop(ctx context.Context, h Handle) error
     Inspect(ctx context.Context, h Handle) (WorkloadStatus, error)
+    ListManaged(ctx context.Context, node NodeInfo) ([]WorkloadStatus, error)
     Logs(ctx context.Context, h Handle, opts LogOptions) (io.ReadCloser, error)
 }
 
@@ -109,10 +147,10 @@ type Trainer interface {           // trainer/v1 — fine-tuning and training
 }
 
 type Gateway interface {           // gateway/v1 — routing and policy
-    UpsertRoute(ctx context.Context, r Route) error
-    DeleteRoute(ctx context.Context, name string) error
-    IssueKey(ctx context.Context, k KeySpec) (Key, error)
-    Usage(ctx context.Context, q UsageQuery) ([]UsageRow, error)
+    Capabilities(ctx context.Context) (GatewayCapabilities, error)
+    UpsertRoute(ctx context.Context, r Route) (GatewayRouteRef, error)
+    ObserveRoute(ctx context.Context, ref GatewayRouteRef) (GatewayRouteStatus, error)
+    DeleteRoute(ctx context.Context, ref GatewayRouteRef) error
 }
 
 type Tracing interface {           // tracing/v1 — runs, registry, traces
@@ -132,25 +170,37 @@ type Storage interface {           // storage/v1 — model and dataset files
 }
 ```
 
+Key management and usage are separate, optional gateway capabilities. The
+[capability matrix](gateway-design.md#feature-selection) defines the common route
+contract and how native policy profiles are enabled.
+
 ### 4.2 First adapters
 
 | Contract | MVP | Later |
 |---|---|---|
-| runtime | docker | gpustack, kubernetes, run:ai (KAI) |
-| engine | vllm | sglang, llama.cpp, tensorrt-llm, llama-swap group |
+| runtime | Docker | Plain Kubernetes first. KAI and GPUStack integrations follow concrete needs |
+| engine | Direct vLLM | llama.cpp for an identified GGUF workload. SGLang and TensorRT-LLM after model-specific qualification |
 | trainer | unsloth | llama-factory, nemo |
-| gateway | litellm | wso2 |
+| gateway | Headless LiteLLM Proxy | Standalone Choreo Labs API Platform AI Gateway |
 | tracing | mlflow | langfuse (traces only) |
 | metrics | prometheus (+ dcgm-exporter, node-exporter) | — |
-| storage | huggingface + local disk | S3, MLflow artefacts |
+| storage | Pinned source revisions and a verified persistent node cache in M1. Persistent MLflow artifact root from M2 | Private versioned object storage for shared artifacts, including cross-worker training and evaluation |
+
+Plan adapters for all four engines: vLLM (default), SGLang, llama.cpp and TensorRT-LLM.
+Approve engine profiles by model revision, artifact format, quantisation, hardware,
+driver/container version, and required API behavior (for example streaming or tool
+calling). Run native llama.cpp for managed GGUF workloads and consider LM Studio as
+an external endpoint. Direct TensorRT-LLM is a candidate for a qualified NVIDIA
+workload. Consider Triton Inference Server when a workload requires its model
+repository, ensembles, or an existing Triton fleet. Verify the exact backend image
+and hardware. [Spark vLLM](https://build.nvidia.com/spark/vllm) · [Spark SGLang](https://build.nvidia.com/spark/sglang) · [llama.cpp server](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [LM Studio runtimes](https://lmstudio.ai/docs/app) · [TensorRT-LLM server](https://nvidia.github.io/TensorRT-LLM/commands/trtllm-serve.html) · [Triton backends](https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/backend/README.html)
 
 ### 4.3 Packaging
 
 - **MVP:** adapters are compiled into the binaries and selected in config. Simple to ship
   and debug.
-- **Later:** out-of-process plugins over gRPC (the HashiCorp go-plugin pattern), so a
-  third party can ship an adapter without rebuilding Gridhelm. The Go interfaces above
-  become the gRPC service definitions. **Open:** whether to do this before 1.0.
+- Revisit out-of-process plugins after a third-party integration needs an independent
+  release cycle. In-process adapters use the Go contracts above for the pilot.
 
 ### 4.4 Versioning and upgrades, "like a database"
 
@@ -160,132 +210,190 @@ type Storage interface {           // storage/v1 — model and dataset files
   been tested against, for example `vllm >=0.30,<0.33`.
 - The server's schema upgrades through numbered SQL migrations
   (`migrations/0001_init.sql`, ...), applied on start, never edited after release.
-- Swapping a tool (LiteLLM → WSO2) means changing the adapter in config and running
-  `gridhelm gateway resync`, which pushes every route to the new gateway.
-- Engine upgrades are blue/green per deployment (section 7.4).
+- A gateway change uses a staged cutover and requalifies each required policy and client
+  credential. Follow the [route lifecycle](gateway-design.md#route-lifecycle-and-failure-handling).
+- Engine upgrades use blue/green when memory permits (section 7.4).
 
 ## 5. Data model
 
-Postgres tables (first cut):
+Postgres holds control-plane state. The first four rows describe the existing M0
+tables. The remaining rows describe planned state, added with new migrations.
 
-| Table | Key columns |
+| Table | Key state |
 |---|---|
-| `nodes` | id, name, labels, agent_version, last_seen, status |
-| `devices` | id, node_id, index, model, memory_total, unified (bool), health |
-| `models` | id, name, source (hf/local/registry), source_ref |
-| `model_versions` | id, model_id, revision, format, quant, bytes, checksum, nodes_present[] |
-| `engine_profiles` | id, model_version_id, engine, image, args, memory_estimate |
-| `deployments` | id, name, model_version_id, profile_id, mode, replicas, placement, route_id, spec, status |
-| `replicas` | id, deployment_id, node_id, handle, endpoint, state, started_at |
-| `routes` | id, public_name, gateway, policy (json), status |
-| `jobs` | id, kind, spec, status, node_id, run_ref, created_at, finished_at |
-| `events` | id, object_type, object_id, type, message, at |
-| `users`, `teams`, `api_tokens` | portal and API access |
-| `schema_migrations` | applied migration numbers |
+| `nodes` | ID, name, labels, agent version, last seen, status, host memory total and used |
+| `devices` | Node ID, hardware ID, device index, model, memory total, unified flag, health |
+| `events` | Object, type, message, timestamp. Add actor, action and result fields for shared operations |
+| `schema_migrations` | Version and application time |
+| `models`, `model_versions`, `model_locations` | Catalog, immutable artifact revisions and per-node cache presence |
+| `engine_profiles` | Model version, engine image digest, qualified hardware, arguments, limits and capability results |
+| `deployments`, `replicas` | Desired generation, run mode, ownership, placement, assigned workload ID, endpoint and observed condition |
+| `reservations` | Workload ID, node or device pool, byte budget and lifecycle state |
+| `routes` | Environment-unique alias, target, policy/credential references, gateway resource ID, desired and applied revisions, readiness |
+| `operations`, `jobs` | Stable operation IDs, deadline/retry state, audit linkage, training/evaluation inputs and MLflow references |
+| `projects`, `project_memberships`, `project_keys` | Project scope, authenticated creator, gateway key reference, allowed aliases, expiry and revocation status |
+| `users`, `teams`, `api_tokens` | Identity and resource scope for the operator API |
 
-Metrics and traces are not stored in Postgres. They stay in Prometheus and MLflow; the
-server queries them.
+Persist workload IDs, alias claims and reservations before external writes.
+Reconciliation reads observed state after an ambiguous response and then
+retries or compensates. Prometheus holds time series and MLflow holds trace and
+experiment content.
+
+Persist immutable artifact manifests and verified node locations. Reserve staging space before downloading and publish a cache entry atomically after verification. Pin active and rollback artifacts until release. MLflow owns run artifacts and its tracking backend. Each installation uses one PostgreSQL instance with separate databases and non-superuser logins for Gridhelm, LiteLLM, MLflow and the bundled Keycloak identity provider. Restore database metadata together with referenced artifact versions. See the [storage and recovery plan](implementation-plan.md#storage-and-recovery).
 
 ## 6. Agent protocol
 
-- gRPC over mTLS. The agent opens one long-lived bidirectional stream to the server.
-- **Join:** `gridhelm-agent join --server URL --token T` exchanges a one-time token for a
-  node certificate.
-- **Agent → server:** heartbeat every 10 s with device inventory, memory in use, replica
-  states, and the URL of the node's metrics exporters.
-- **Server → agent:** `StartWorkload`, `StopWorkload`, `FetchModel`, `CollectLogs`.
-  Every command carries an idempotency key; the agent replies with the resulting state.
-- **Disconnects:** the agent keeps its workloads and reconciles when it reconnects. The
-  server marks the node `unknown` after 3 missed heartbeats and does not reschedule
-  `pinned` deployments elsewhere.
+- Agent opens an outbound bidirectional gRPC stream over mTLS. Join uses a
+  short-lived, single-use token scoped to a node identity. The agent generates its
+  key locally and validates the enrollment server's TLS certificate before sending
+  the token. Bind the issued client cert to the stable node ID. Plan rotation and
+  revocation before shared use.
+- Heartbeats report node memory, GPU inventory and workload state. Node identity
+  comes from the certificate. On reconnect, report a full inventory of owned
+  workloads with their stable IDs and deployment generations before taking new work.
+- Commands carry operation ID, workload ID and desired generation. The agent uses
+  runtime labels and observed state to make retries idempotent across restarts.
+  Reject stale commands and authorize actions only on workloads owned by that node.
+- After three missed heartbeats mark the node unknown and stop new placement on it.
+  Keep reservations until the workload is confirmed stopped or the node is fenced.
+  Existing traffic follows the gateway's independently verified upstream health.
+  Resume reconciliation on reconnect without duplicating the workload.
+
+Keep the M0 heartbeat RPC compatible when adding the versioned command/report stream. Dispatch managed work only to agents that negotiate command support. Track last successful resource samples independently of node last-seen time.
+
+**M0 local protocol.** One plaintext gRPC stream per agent on loopback or the isolated
+development network. A heartbeat arrives at connection time and every 10 seconds.
+The server uses the configured node name as the temporary identity, persists the
+heartbeat and device inventory in one transaction, then acknowledges it. The REST
+endpoint `GET /v1/nodes` lists nodes with server-recorded timestamps and reports
+`unknown` after 30 seconds without a heartbeat. The opt-in TLS pilot implements single-use join tokens and certificate checks on every heartbeat and Docker sync.
+
+Memory values are in bytes. Node memory used is Linux `MemTotal - MemAvailable`.
+The agent discovers devices with `nvidia-smi` and uses GPU UUIDs as inventory keys.
+A missing probe utility or failed probe preserves the prior inventory. A successful empty inventory clears it.
+Device memory can be unknown.
 
 ## 7. Core flows
 
-### 7.1 `gridhelm deploy`
+### 7.1 Deploy and publish
+
+Example planned command:
 
 ```
-gridhelm deploy hf:thinkingmachines/Inkling-2-Mini --engine vllm --mode on-demand
+gridhelm deploy hf:nvidia/Qwen3.8-27B-NVFP4 --engine vllm --mode always
 ```
 
-1. Resolve the source to an exact revision; create `Model` and `ModelVersion`.
-2. Ask the engine adapter for profiles and a memory estimate.
-3. Scheduler picks a node (section 8). If nothing fits, apply the swap policy or fail with
-   the numbers ("needs 28 GiB, 19 GiB free on spark-1").
-4. Agent fetches the model if it is not on the node, then starts the workload.
-5. Wait for the engine health check.
-6. Gateway adapter creates the route; tracing adapter links the route to MLflow.
-7. Print the endpoint, model name and a key.
+1. Resolve the immutable model revision and select a qualified engine profile.
+   Show placement and memory requirements. Create a desired generation and reserve
+   memory transactionally before starting anything.
+2. Fetch or reuse the verified artifact. Start a Gridhelm-owned workload and check
+   private readiness, model identity and required capability probes.
+3. Mark the deployment `Ready` when the upstream passes. Publishing is a route
+   operation. Validate the alias and policies, apply the selected gateway adapter,
+   and check the client endpoint before marking the route `Published`.
+4. Return the operation and deployment IDs. The publication response supplies the
+   public alias and base URL. Credential provisioning has its own audited workflow.
 
-### 7.2 On-demand swapping
+The Docker pilot can configure one trusted external model server on a worker. Its heartbeat reports the IDs returned by a read-only GET to `/v1/models`. An empty array means successful enumeration of zero models. Null means no current result. The result describes listed models only. Verify inference readiness separately.
 
-Taken from llama-swap. A deployment in `on-demand` mode keeps its route but may have zero
-replicas. When the gateway forwards a request to it, a small Gridhelm proxy in front of the
-engines holds the request, asks the server to start the replica (evicting idle
-`on-demand` replicas if memory is short), then forwards it. Idle replicas stop after a
-configurable TTL. `always` and `pinned` replicas are never evicted.
+M1 starts with read-only discovery of an existing Spark service on a separately authorized run. Managed
+start/stop is proven on an explicitly Gridhelm-owned workload.
 
-**Open:** whether the proxy lives in the agent (lower latency) or the server (one place).
-The MVP puts it in the agent.
+**Implemented local Docker pilot.** The [MacBook runbook](../plane.md#managed-docker-deploy-status-and-stop) exercises the control path with a pinned Ollama CPU fixture. Both managed server listeners must bind to loopback. An opt-in worker polls a separate versioned gRPC Sync method, reports available RAM and cache disk, and reconciles one immutable deployment ID. PostgreSQL records the profile revision, requested bytes, desired stop flag and observed state. One active reservation per worker serializes placement. Stop retains the reservation until Docker removal is confirmed. An old running observation cannot reverse a stop request. The heartbeat RPC stays compatible with inventory-only agents. A writable cache admits a cold deployment when the missing blob bytes plus requested disk margin fit. The worker downloads the pinned manifest’s blobs from the Ollama registry, checks size and SHA-256 and installs the manifest last. A read-only cache supports preloaded models. The engine gets a read-only model mount and its own writable identity directory. The optional worker PKI profile binds each observation to an enrolled node certificate. A second CPU profile requires a native Linux/arm64 Docker daemon and engine image, verifies a pinned Hugging Face snapshot and runs vLLM with an explicit KV cache. GB10 qualification and generalized placement require separate hardware tests.
 
-### 7.3 `gridhelm train`
+The local M2 pilot persists alias ownership and reconciles configuration with the LiteLLM Management API. The `gateway/v1` pilot contract applies and reads back a route or verifies its removal. The control plane reports `configured` after provider readback. An authorized inference probe, effective policy checks and a verified serving revision are required for the shared platform’s `Published` state. The publication operation persists a candidate and the last verified deployment, probes the candidate and stable alias using inference-only keys, then records the transition. Failed activation restores the previous target. A verified rollback keeps that route published and eligible for key issuance. An initial failure with no verified target leaves the route rejected. After gateway drift or an outage, the reconciler checks an authenticated completion before reporting a repaired route as published. The old deployment remains reserved during a 30-second drain period and the worker checks open engine connections before stopping a previously published replica. The collector extracts the managed deployment UUID from the actual upstream address into the MLflow span. PostgreSQL joins that UUID to the immutable serving profile.
 
-1. Create a `Job` of kind `train` with a `TrainSpec` (base model, method, dataset, hyperparameters).
-2. Tracing adapter starts an MLflow run and logs the parameters and the dataset version.
-3. Scheduler reserves memory. On unified-memory nodes this may mean stopping `on-demand`
-   replicas; the job waits rather than evicting `always` replicas.
-4. Trainer adapter builds the workload; agent runs it and streams metrics to the run.
-5. On success, artefacts are registered in the MLflow model registry. An optional
-   evaluation job compares the new model with the base on a held-out set.
-6. `gridhelm deploy registry:<name>/<version>` serves it.
+A separate loopback project listener validates signed OIDC operator tokens for a dedicated audience. Projects, issuer/subject memberships, route grants, and key lifecycle metadata are stored in PostgreSQL. A manager selects a nonempty subset of published aliases and an expiry of at most 30 days. A viewer can read metadata. A single-use key name reserves its provider identity before the external call, including when a response is lost. Applications receive the secret once and use it only for gateway inference. The installer provisions grants. Browser login and the shared network deployment remain separate qualification work. See the [local gateway runbook](../plane.md#local-gateway-and-traces).
 
-### 7.4 Blue/green engine upgrade
+### 7.2 On-demand activation
 
-Start a replica with the new profile next to the old one (if memory allows), wait for
-health, switch the route, drain, stop the old replica. On a node without room, stop first
-and accept downtime, and say so before doing it.
+M4 adds a private, node-agent proxy for on-demand routes. Pin each initial
+on-demand route to one assigned node. The proxy coalesces parallel starts by
+deployment ID, waits within a bounded queue and startup deadline, and serves
+only after readiness. On TTL expiry it drains active requests before stopping
+an idle workload. Always-on workloads are outside idle eviction. A warm replica
+can serve through a server interruption. A cold route returns a retryable
+unavailable response while its controller or capacity is unavailable.
+
+The initial Docker CPU M4 profile keeps the existing exclusive logical node reservation while idle and removes the owned engine container to free physical memory. It supports one managed deployment per worker. Always-on defaults preserve existing clients. The policy adds `mode`, `idle_seconds`, `queue_limit` and `startup_seconds` to placement. Explicit `POST /v1/deployments/{name}/activation` joins a pending activation and terminal stop remains separate. The worker proxy requires a deployment-scoped internal credential before waking and forwards only the qualified chat-completions interface. The default startup deadline is 300 seconds for the initial CPU profile, with a supported range of 5–600 seconds. Idle requests wait within their own deadline while a shared activation proceeds independently of a cancelled caller.
+
+A monotonically increasing desired generation fences delayed worker observations across explicit activation and terminal stop. The worker serializes container actions and accounts for active responses through EOF. On restart it first synchronizes desired state and rechecks the owned container. Gateway routes use the stable worker proxy address and deployment UUID path. The adapter includes that UUID in its internal provider model identity, which the proxy resolves back to the pinned engine model. The collector extracts the actual routed identity from LiteLLM provider metadata and retains the existing prompt and credential filter. Completed idle shutdown preserves that route. Publication verifies a warm model once, then checks upstream configuration without waking an intentionally idle model at every reconciliation. The [M4 test plan](m4-test-plan.md) defines the acceptance matrix.
+
+### 7.3 Train, evaluate and promote
+
+M5 implementation began with a local JSONL manifest. Its version, split names, byte-level SHA-256 digests and record counts identify the inputs. Project ownership, permitted sites and immutable registration belong in the existing Gridhelm PostgreSQL database. The workflow below defines the remaining acceptance criteria.
+
+1. Create a job for an immutable base model and dataset revision with a
+   pinned trainer configuration. Reserve memory before starting. A job queues
+   when protected workloads leave insufficient capacity.
+2. Log inputs and metrics in MLflow. Register the result as a candidate with its
+   artifact digest and provenance. Evaluate against the baseline on a held-out set
+   with criteria recorded for that use case.
+   Record separate training, validation and held-out test dataset identities, digests
+   and split definitions. Compare candidate and baseline on the same held-out data,
+   prompts and scoring version. Keep tuning decisions on the validation split.
+   [MLflow dataset tracking](https://mlflow.org/docs/latest/ml/dataset/)
+3. An operator promotes a passing candidate. Route publication still requires a
+   compatible serving profile and the deployment acceptance checks. Keep the prior
+   model revision available for rollback.
+
+### 7.4 Upgrade and rollback
+
+If capacity permits, start a candidate beside the old replica. Probe its private
+endpoint, then cut over the alias and verify it through the gateway. Drain the old
+replica before stopping it. Roll back on failed readiness or client probes. Preserve
+the old profile and artifact until the rollback window closes. An upgrade that
+requires stopping first needs an operator-approved downtime window and a tested
+rollback plan.
 
 ## 8. Scheduling and memory
 
-- Each node reports `memory_total`, `memory_used` and, for unified memory, how much the
-  host itself needs (operator-set reserve, default 16 GiB).
-- An engine profile's estimate = weights + KV cache + runtime overhead. The vLLM adapter
-  fixes the KV cache with `--kv-cache-memory` so the estimate holds; fractions such as
-  `--gpu-memory-utilization` are avoided.
-- Placement: filter nodes by labels, GPU type and free memory; then prefer the node that
-  already has the model on disk; then the least loaded.
-- Multi-GPU: a profile can ask for `tensor_parallel: N`; the scheduler places it on one node
-  with N free devices. Multi-node tensor parallelism is out of scope for the MVP.
-- Fairness, quotas and preemption between teams belong to the Kubernetes/KAI runtime on
-  clusters. On plain Docker nodes Gridhelm uses simple per-team memory quotas.
+- Distinguish dedicated device pools and a single host/device pool on unified-memory
+  systems. Observe Linux `MemAvailable` on Spark. Report dedicated GPU memory as
+  unavailable when the driver cannot provide it. Use an operator-configured headroom
+  margin and a measured startup peak for each qualified profile.
+- A new workload must fit both the pool's configured allocatable capacity minus
+  all outstanding reservations and current available memory minus headroom and
+  pending commitments the telemetry has yet to reflect. Reject placement when
+  the required profile estimate or available-memory sample is unavailable or stale.
+  Reserve the profile peak before dispatch and retain it through startup, stopping
+  and unconfirmed or disconnected states. Only configured idle on-demand workloads
+  can be drained to free capacity.
+- Size vLLM KV cache explicitly and verify the flag for the chosen image. Upstream
+  documents `--kv-cache-memory-bytes`. The pilot image accepted the
+  `--kv-cache-memory` form. Context length, sequence count and CUDA/runtime overhead
+  are part of profile qualification. [vLLM KV cache configuration](https://docs.vllm.ai/en/stable/cli/serve/#--kv-cache-memory-bytes) · [DGX Spark memory reporting](https://docs.nvidia.com/dgx/dgx-spark/known-issues.html)
+- Filter placements by compatibility, labels, availability and resource fit. Prefer
+  cached artifacts among eligible nodes. Model tensor parallelism within one node
+  only after the basic replica path is stable. Standalone Docker placement uses
+  Gridhelm reservations. The Kubernetes scheduler owns placement for its runtime.
 
-Measured on our DGX Spark (28 November 2026), nvidia/Qwen3.8-27B-NVFP4 on vLLM:
-
-| | `--gpu-memory-utilization=0.60` | `--kv-cache-memory=8 GiB` |
-|---|---|---|
-| Weights | 19.9 GiB | 19.9 GiB |
-| KV cache | 47.2 GiB | 8 GiB |
-| GPU memory held | 68.8 GiB | 30.4 GiB |
-
-This is why the estimate must control the KV cache explicitly.
+The Spark pilot's Qwen3.8-27B-NVFP4 profile served a 32,768-token context with
+`max-num-seqs=2` and an 8 GiB KV cache. Logs showed about 19.9 GiB for model
+loading. These are configuration and startup observations. Use a measured peak
+and concurrency tests for admission and capacity decisions.
 
 ## 9. Gateway and tracing path
 
 ```
-client ──key──► gateway (LiteLLM | WSO2) ──► Gridhelm proxy ──► engine replica
-                   │ policy: keys, budgets,        │
-                   │ rate limits, guardrails       │ engine /metrics → Prometheus
-                   └── per-call trace ──► MLflow ◄─┘ training runs, registry, evals
+Portal / CLI ─► Gridhelm ── management API ─► selected gateway
+Clients ──────► selected gateway ─► private engine endpoint (always-on)
+                               └─► private agent proxy ─► engine (on-demand)
+Gateway ── OTLP ─► OpenTelemetry Collector ─► MLflow
+Engine and node exporters ── metrics ─► Prometheus
 ```
 
-- Every deployment gets a route; there is no unrouted public endpoint. Engines listen on
-  localhost or the node's private network only.
-- LiteLLM logs calls to MLflow natively. For WSO2, traces go out as OpenTelemetry to
-  MLflow's OTLP endpoint; prompt and token fields depend on what WSO2 emits (**Open:**
-  verify).
-- The portal shows usage per team and route from the gateway adapter's `Usage`, and links
-  each route and job to its MLflow view.
+Deploy LiteLLM once as a shared gateway in the Spark pilot. Keep its Admin UI
+disabled and let Gridhelm manage owned routes through the API. Offer standalone
+Choreo Labs AI Gateway as the enterprise/gateway-policy alternative after
+qualifying the exact distribution and required features. Warm serving stays
+independent of Gridhelm Server and Postgres control-plane calls.
+The [gateway design](gateway-design.md) defines features, ownership, failure
+behavior and the tests required before enabling either gateway.
 
 ## 10. Portal
+
+Gridhelm serves a compiled React portal with Magic UI indicators and transitions, Radix Themes controls and Apache ECharts. The worker inventory compares capacity across nodes before opening placement. The Go server handles sign-in through the installation’s configured OIDC provider. Node.js builds the frontend assets.
 
 Modelled on NVIDIA Base View:
 
@@ -296,30 +404,59 @@ Modelled on NVIDIA Base View:
 | Models | Catalogue, versions, where each is downloaded, size, licence |
 | Deployments | State, replicas, endpoint, mode, live tok/s and latency, deploy/stop/swap buttons |
 | Training | Jobs, progress, loss curves (from MLflow), compare runs |
-| Gateway | Routes, keys, budgets, rate limits |
-| Usage | Tokens and GPU-hours per team and route (chargeback numbers) |
+| Gateway | Alias, target, applied status, effective access policy and supported key/limit actions. Link to the optional native console |
+| Usage | Available token/request counts and attributed costs, with source and period. GPU-hours are reported separately |
 | Events | Audit trail of every action |
+
+During training and multi-model serving, show node count, CPU utilization, host
+memory, disk free, GPU count and utilization, and per-device memory where reported.
+For each model show replica placement, memory reservation, configured KV cache
+limit and observed cache utilization where available. Surface contention between
+training jobs and serving replicas sharing the Spark's unified memory pool.
+
+Benchmark the same model revision and prompt set at recorded input/output lengths
+and concurrency. Compare aggregate output tokens/s, time to first token, time per
+output token, queue depth and failures. Link each result to its engine profile.
+For chat and coding, correlate each gateway call with its alias and trace ID.
+End-to-end coding sessions require the client to propagate its session or parent
+trace context across model calls and tool actions.
 
 Charts read from Prometheus through the server's metrics API, drawn with Apache ECharts.
 Grafana is not embedded, to keep the project free of AGPL code.
 
+### Connecting infrastructure metrics to the Portal
+
+For the pilot, run Prometheus on the CPU control-plane host with persistent storage. Configure private scrape targets for the control-plane host and GPU workers. Use node_exporter with host visibility for CPU, available memory, network and filesystem measurements, including the filesystem backing the model cache. On workers, add the compatible NVIDIA exporter for supported GPU fields and the approved vLLM metrics endpoint for each serving replica. Instrument Gridhelm Server for API errors, latency and agent connections. Monitor database availability separately from host health. For outbound-only sites, place Prometheus Agent at the site and use authenticated TLS remote write to an enabled central receiver. The Gridhelm agent retains its own outbound control stream. [Node exporter](https://github.com/prometheus/node_exporter) · [Prometheus Agent](https://prometheus.io/docs/prometheus/latest/prometheus_agent/) · [vLLM metrics](https://docs.vllm.ai/en/stable/usage/metrics/)
+
+Associate scrape targets with stable environment and node IDs and, for managed engines, replica IDs from inventory. Use GPU UUIDs where available. The Portal calls the Gridhelm API with a resource ID, metric selection and time range. The server authorizes the resource, resolves its targets, executes predefined instant or range queries and returns units, timestamps and freshness alongside the values. Node-wide charts require infrastructure visibility. Project views scope workload metrics to permitted deployments. Shared-node utilization measures the entire node. [Prometheus query API](https://prometheus.io/docs/prometheus/latest/querying/api/)
+
+Fleet rows show role, heartbeat age, metrics age, CPU load, memory headroom, model disk free and active workloads. Node detail adds device and serving charts. On Spark show one shared memory pool and display unavailable device counters explicitly. Mark training start and stop on the serving latency and queue history using the job placement and timestamps. A control-plane detail view shows service health, HTTP error rate and duration, agent connections and database reachability. Verify both independent failure cases on a test node: interrupt a scrape while heartbeats continue, then interrupt heartbeats while metrics continue. Charts show gaps and the last sample time; placement follows the freshness rules in section 8.
+
 ## 11. Security
 
-- Portal and API: local users and teams for the MVP; OIDC login next. Roles: admin,
-  operator, viewer.
-- API tokens are hashed at rest. Gateway keys are issued by the gateway adapter and shown
-  once.
-- Server ↔ agent: mTLS with certificates issued at join; tokens are single use.
-- Model downloads: Hugging Face tokens are stored encrypted and passed to the agent only
-  for the download.
-- Model volumes are mounted read-only into engines, and are external so a
-  `docker compose down -v` cannot delete them (pattern proven on our Spark).
-- Every action writes an `events` row with the user and the request.
+The local CLI quickstart requires no interactive login. Shared installations use Gridhelm login for human operators and project-scoped keys for inference applications. Gridhelm is the key-management UI for the headless gateway. See [access modes](features.md#two-access-modes) and the [project key workflow](workflow.md#1b-shared-login-and-project-keys).
+
+- Require authenticated Gridhelm API and Portal access for shared use. Roles are
+  admin, operator and viewer. Authorize actions server-side against resource scope.
+  OIDC is the enterprise login path. Store only hashes of Gridhelm API tokens.
+- Keep agent enrollment, gateway management and client inference credentials scoped
+  to their respective interfaces. Read secrets from configured secret storage.
+  Gateway keys are provisioned through the selected gateway or its authorized operator.
+- Model downloads use scoped credentials. Verify artifact identity and pin workload
+  images. Use approved templates, resource limits and read-only model mounts.
+  Preserve model volumes independently of the development Compose lifecycle.
+- Record actor, operation, resource, timestamp and result in audit events. Exclude
+  credentials and prompt or response bodies. Prompts are excluded from trace and log
+  capture by default.
 
 ## 12. Configuration and packaging
 
 - One YAML file per binary (`server.yaml`, `agent.yaml`), environment overrides, secrets
   from files.
+- M0 uses `server.yaml` and `agent.yaml` with environment overrides. The
+  `docker-compose.dev.yml` stack binds HTTP and PostgreSQL to loopback and keeps
+  gRPC on its private network. The CLI defaults to `http://127.0.0.1:8080`.
+- The MacBook M1–M4 test stack uses `docker-compose.dev.yaml`. The control plane binds loopback in OrbStack host networking. Managed workers retain their engine network and Docker volumes. Local test sign-in uses a dedicated Keycloak realm.
 - Releases: static `gridhelm`, `gridhelm-server` and `gridhelm-agent` binaries for
   linux/arm64 and linux/amd64, plus container images and a Docker Compose bundle for a
   single node.
@@ -340,20 +477,29 @@ docs/
 
 | # | Milestone | Done when |
 |---|---|---|
-| M0 | Skeleton | Server, agent and CLI build for arm64; agent joins and heartbeats; Postgres migrations run |
-| M1 | Deploy | `deploy`, `stop`, `status` start vLLM on the Spark with a fixed KV cache and pass a health check |
-| M2 | Gateway + traces | Each deployment gets a LiteLLM route; a test call appears as an MLflow trace |
-| M3 | Portal overview | Overview and Deployments pages show live GPU, memory and tok/s |
-| M4 | Swap | `on-demand` deployments start on first request and stop after the idle TTL |
-| M5 | Train | Unsloth LoRA job logs to MLflow, registers the model, and `deploy registry:` serves it |
-| M6 | Second engine + node | SGLang adapter; a second agent joins and receives a deployment |
+| M0 | Skeleton | Complete locally. Three binaries build for Linux arm64 and amd64. The Compose node appears in the CLI within 15 seconds, migrations run, and heartbeats persist |
+| M1 | Inventory and vLLM deployment | Discover the existing service read-only. Use a Gridhelm-owned workload to prove deploy, status, stop, readiness with the fixed-cache profile, restart recovery, and memory rejection. Require mTLS enrollment and authenticated operator access before shared or remote operation |
+| M2 | Gateway and traces | Register one stable LiteLLM alias, prove authenticated streaming and tool calls, denial and rate limits, verify route updates and rollback, and correlate a redacted MLflow trace. Follow the gateway qualification checks |
+| M3 | Control center | Show live nodes, models, deployments, health, serving metrics and observed route status. Verify operator and viewer workflows through the same API used by the CLI |
+| M4 | On-demand | Start once under concurrent requests, bound cold queues, preserve active streams during drain, and stop after idle TTL |
+| M5 | Training and promotion | Run Unsloth LoRA, log and register the candidate in MLflow, evaluate against the base model, then promote and verify serving and rollback |
+| M6 | Second node and engine | Prove placement and recovery across two nodes. Add llama.cpp for an identified GGUF workload, or qualify SGLang first when a target model or measured workload warrants it |
 
-## 14. Open questions
+The MacBook M3 profile serves React at `/portal/` on the loopback Docker control plane. A local trusted installation permits operator actions. The OIDC profile uses authorization code flow with PKCE and server-side sessions. Portal roles govern deployment, publication, integration checks and benchmarks. Existing project memberships govern inference-key management. The browser and CLI share the placement, deployment and route handlers. PostgreSQL owns the transition history, verified integration versions and completed CPU benchmark samples. Prometheus queries join node names and deployment UUIDs on the local Docker network. GPU utilization is available when a qualified exporter supplies it. The single-host profile permits registration of administrator-configured loopback services. Gridhelm verifies a requested version and capability before updating the registration. See the [MacBook acceptance and setup](m1-m3-macbook-report.md).
 
-1. Out-of-process plugins before or after 1.0?
-2. On-demand proxy in the agent or the server?
-3. Which WSO2 trace fields reach MLflow over OTLP?
-4. Should the GPUStack runtime adapter drive GPUStack's API, or should Gridhelm replace it
-   on the nodes where both could run?
-5. Minimum Kubernetes support: plain Deployments, or KAI Scheduler from the start?
-6. Licence check of every adapter's upstream tool before release (LLaMA-Factory first).
+The [delivery roadmap](../roadmap.md) extends the MVP sequence. M7 covers Kubernetes and mixed clusters, M8 distributed serving and training, M9 fleet capacity and integration qualification, and M10 production release and recovery. These proposed phases use the runtime ownership and hardware gates in the [cluster design](cluster-orchestration.md).
+
+## 14. Qualification gates
+
+- **Before shared deployment:** exercise enrollment and revocation, operator access,
+  credential and traffic isolation, restart and restore, and the serving target at the
+  intended concurrency. Record the chosen gateway version, image digest and edition.
+- **Before enabling Choreo:** qualify the portable gateway contract, selected native
+  policies, telemetry fields and credential migration on the target distribution.
+- **Before enabling another engine:** validate the chosen model's output contract,
+  resource envelope and supported hardware with the exact image. Use the same serving
+  checks for an external endpoint before publishing it.
+- **Later integrations:** start Kubernetes with its native scheduling. Add KAI for a
+  supported cluster with a quota or sharing need. Hand off node ownership explicitly
+  for any GPUStack integration. Review each upstream license and distribution before
+  bundling or release.

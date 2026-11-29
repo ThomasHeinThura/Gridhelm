@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: gridhelm-vllm
+    http_sd_configs:
+      - url: http://host.docker.internal:18083/internal/metrics/targets
+        refresh_interval: 5s
+  - job_name: gridhelm-nodes
+    metrics_path: /internal/metrics/nodes
+    static_configs:
+      - targets: ["host.docker.internal:18083"]

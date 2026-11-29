@@ -1,0 +1,283 @@
+package docker
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+//go:embed qwen3-0.6b.manifest
+var manifestData []byte
+
+const manifestPath = "models/manifests/registry.ollama.ai/library/qwen3/0.6b"
+const registry = "https://registry.ollama.ai/v2/library/qwen3/blobs/"
+
+type blob struct {
+	Digest string
+	Size   int64
+}
+
+func modelBlobs() ([]blob, error) {
+	if fmt.Sprintf("%x", sha256.Sum256(manifestData)) != Manifest {
+		return nil, errors.New("invalid embedded manifest")
+	}
+	var m struct {
+		Config blob
+		Layers []blob
+	}
+	if err := json.Unmarshal(manifestData, &m); err != nil {
+		return nil, err
+	}
+	return append(m.Layers, m.Config), nil
+}
+
+func (b blob) path() string { return "models/blobs/" + strings.Replace(b.Digest, ":", "-", 1) }
+func (b blob) verify(root *os.Root) error {
+	return verifyFile(root, b.path(), b.Size, b.Digest)
+}
+func verifyFile(root *os.Root, path string, size int64, digest string) error {
+	f, err := root.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != size {
+		return errors.New("invalid cached blob size")
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(f, size+1)); err != nil {
+		return err
+	}
+	if "sha256:"+hex.EncodeToString(h.Sum(nil)) != digest {
+		return errors.New("cached model blob failed verification")
+	}
+	return nil
+}
+
+func modelFile(root *os.Root) (bool, error) {
+	f, err := root.Open(manifestPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(len(manifestData))+1))
+	if err != nil {
+		return false, err
+	}
+	if !bytes.Equal(data, manifestData) {
+		return false, errors.New("existing model manifest differs from pinned revision")
+	}
+	return true, nil
+}
+
+// missingBytes counts absent blobs. Integrity is checked before the engine starts.
+func missingBytes(dir string) (int64, bool, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return 0, false, err
+	}
+	defer root.Close()
+	present, err := modelFile(root)
+	if err != nil {
+		return 0, false, err
+	}
+	blobs, err := modelBlobs()
+	if err != nil {
+		return 0, false, err
+	}
+	var need int64
+	for _, b := range blobs {
+		fi, e := root.Stat(b.path())
+		if errors.Is(e, os.ErrNotExist) {
+			need += b.Size
+			continue
+		}
+		if e != nil {
+			return 0, false, e
+		}
+		if !fi.Mode().IsRegular() || fi.Size() != b.Size {
+			return 0, false, errors.New("invalid cached blob size")
+		}
+	}
+	return need, present, nil
+}
+
+func installCache(ctx context.Context, dir, base string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	present, err := modelFile(root)
+	if err != nil {
+		return err
+	}
+	blobs, err := modelBlobs()
+	if err != nil {
+		return err
+	}
+	if err = root.MkdirAll("models/blobs", 0755); err != nil {
+		return err
+	}
+	for _, b := range blobs {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		e := b.verify(root)
+		if e == nil {
+			continue
+		}
+		if !errors.Is(e, os.ErrNotExist) {
+			return e
+		}
+		if e := fetchVerified(ctx, root, base+b.Digest, b.path(), b.Size, strings.TrimPrefix(b.Digest, "sha256:")); e != nil {
+			return e
+		}
+	}
+	if present {
+		return nil
+	}
+	if err = root.MkdirAll(filepath.Dir(manifestPath), 0755); err != nil {
+		return err
+	}
+	return writeVerified(root, manifestPath, bytes.NewReader(manifestData), int64(len(manifestData)), Manifest)
+}
+
+func fetchVerified(ctx context.Context, root *os.Root, url, path string, size int64, digest string) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return errors.New("model registry request failed")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("model registry returned HTTP %d", resp.StatusCode)
+	}
+	return writeVerified(root, path, resp.Body, size, digest)
+}
+
+// Called under the exclusive writer lock before the first disk sample.
+func clearPartials(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	blobs, err := modelBlobs()
+	if err != nil {
+		return err
+	}
+	paths := []string{manifestPath}
+	for _, a := range vllm.Artifacts {
+		paths = append(paths, filepath.Join(vllm.Directory, a.Name))
+	}
+	for _, b := range blobs {
+		paths = append(paths, b.path())
+	}
+	for _, path := range paths {
+		if err := root.Remove(path + ".gridhelm-part"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeVerified(root *os.Root, path string, r io.Reader, size int64, digest string) error {
+	tmp := path + ".gridhelm-part"
+	// The worker holds the exclusive cache lock. Remove only its interrupted transfer.
+	if err := root.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	defer root.Remove(tmp)
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(r, size+1))
+	if err == nil && (n != size || hex.EncodeToString(h.Sum(nil)) != digest) {
+		err = errors.New("download failed size or SHA-256 verification")
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return root.Rename(tmp, path)
+}
+
+func (w *Worker) finishDownload(cancel bool) (bool, error) {
+	if w.transfer == nil {
+		return true, nil
+	}
+	if cancel {
+		w.cancel()
+		<-w.transfer
+		w.transfer = nil
+		return true, nil
+	}
+	select {
+	case err := <-w.transfer:
+		w.cancel()
+		w.transfer = nil
+		return true, err
+	default:
+		return false, nil
+	}
+}
+
+func (w *Worker) startDownload() {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	done := make(chan error, 1)
+	w.transfer = done
+	w.cancel = cancel
+	go func() {
+		if w.Revision == vllm.Revision {
+			done <- installVLLM(ctx, cache)
+		} else {
+			done <- installCache(ctx, cache, registry)
+		}
+	}()
+}
+
+func (w *Worker) CacheRequirement() (int64, error) {
+	if w.Revision == vllm.Revision {
+		need, err := vllmCache(cache, false)
+		if err == nil && need > 0 && !w.writable {
+			return need, errors.New("read-only vLLM cache incomplete")
+		}
+		return need, err
+	}
+	need, present, err := missingBytes(cache)
+	if err == nil && !w.writable && (need > 0 || !present) {
+		return need, errors.New("read-only model cache incomplete")
+	}
+	return need, err
+}

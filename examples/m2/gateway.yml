@@ -1,0 +1,8 @@
+model_list: []
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+litellm_settings:
+  callbacks: ["otel"]
+  turn_off_message_logging: true
+  set_verbose: false
+  num_retries: 0

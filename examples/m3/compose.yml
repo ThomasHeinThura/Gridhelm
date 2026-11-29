@@ -1,0 +1,14 @@
+services:
+  prometheus:
+    image: prom/prometheus@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    ports: ["127.0.0.1:19095:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - metrics:/prometheus
+    networks: [engines]
+volumes:
+  metrics:
+networks:
+  engines:
+    external: true
+    name: ${GRIDHELM_ENGINE_NETWORK:-gridhelm-m1-mac_default}

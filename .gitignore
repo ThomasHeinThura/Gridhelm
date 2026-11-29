@@ -32,3 +32,10 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Local builds and protobuf tools
+/build/
+.DS_Store
+
+/web/node_modules/
+/web/test-results/

@@ -1,0 +1,23 @@
+{
+  "name": "gridhelm-portal",
+  "private": true,
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.tsx --bundle --minify --target=es2022 --loader:.ttf=file --asset-names=assets/[name] --outdir=../build/portal && cp index.html src/assets/OFL.txt ../build/portal/ && cp src/magicui/LICENSE.txt ../build/portal/MagicUI-LICENSE.txt",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@radix-ui/react-icons": "1.3.2",
+    "@radix-ui/themes": "3.3.0",
+    "echarts": "6.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}
