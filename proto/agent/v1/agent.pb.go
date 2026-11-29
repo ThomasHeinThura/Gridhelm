@@ -612,6 +612,8 @@ func (x *DesiredContainer) GetTraining() *DesiredTraining {
 type TrainingReadiness struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	ArtifactDiskBytes int64                  `protobuf:"varint,1,opt,name=artifact_disk_bytes,json=artifactDiskBytes,proto3" json:"artifact_disk_bytes,omitempty"`
+	StagedAttemptId   string                 `protobuf:"bytes,2,opt,name=staged_attempt_id,json=stagedAttemptId,proto3" json:"staged_attempt_id,omitempty"`
+	StagedTrainSha256 string                 `protobuf:"bytes,3,opt,name=staged_train_sha256,json=stagedTrainSha256,proto3" json:"staged_train_sha256,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -651,6 +653,20 @@ func (x *TrainingReadiness) GetArtifactDiskBytes() int64 {
 		return x.ArtifactDiskBytes
 	}
 	return 0
+}
+
+func (x *TrainingReadiness) GetStagedAttemptId() string {
+	if x != nil {
+		return x.StagedAttemptId
+	}
+	return ""
+}
+
+func (x *TrainingReadiness) GetStagedTrainSha256() string {
+	if x != nil {
+		return x.StagedTrainSha256
+	}
+	return ""
 }
 
 // An enrolled worker confirms that this exact attempt is no longer running.
@@ -699,16 +715,18 @@ func (x *TrainingStopped) GetAttemptId() string {
 }
 
 type DesiredTraining struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	DatasetId     string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
-	Recipe        string                 `protobuf:"bytes,4,opt,name=recipe,proto3" json:"recipe,omitempty"`
-	BaseRevision  string                 `protobuf:"bytes,5,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
-	TrainSha256   string                 `protobuf:"bytes,6,opt,name=train_sha256,json=trainSha256,proto3" json:"train_sha256,omitempty"`
-	MemoryBytes   int64                  `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	DiskBytes     int64                  `protobuf:"varint,8,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
-	Cancel        bool                   `protobuf:"varint,9,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId    string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	JobId        string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	DatasetId    string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
+	Recipe       string                 `protobuf:"bytes,4,opt,name=recipe,proto3" json:"recipe,omitempty"`
+	BaseRevision string                 `protobuf:"bytes,5,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
+	TrainSha256  string                 `protobuf:"bytes,6,opt,name=train_sha256,json=trainSha256,proto3" json:"train_sha256,omitempty"`
+	MemoryBytes  int64                  `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	DiskBytes    int64                  `protobuf:"varint,8,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
+	Cancel       bool                   `protobuf:"varint,9,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	// Sent only to the owning worker until it reports the split staged.
+	TrainSplit    []byte `protobuf:"bytes,10,opt,name=train_split,json=trainSplit,proto3" json:"train_split,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -804,6 +822,13 @@ func (x *DesiredTraining) GetCancel() bool {
 		return x.Cancel
 	}
 	return false
+}
+
+func (x *DesiredTraining) GetTrainSplit() []byte {
+	if x != nil {
+		return x.TrainSplit
+	}
+	return nil
 }
 
 type DownloadObservation struct {
@@ -1166,12 +1191,14 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\bdownload\x18\x0e \x01(\v2\".gridhelm.agent.v1.DesiredDownloadR\bdownload\x12\x1d\n" +
 	"\n" +
 	"cache_only\x18\x0f \x01(\bR\tcacheOnly\x12>\n" +
-	"\btraining\x18\x10 \x01(\v2\".gridhelm.agent.v1.DesiredTrainingR\btraining\"C\n" +
+	"\btraining\x18\x10 \x01(\v2\".gridhelm.agent.v1.DesiredTrainingR\btraining\"\x9f\x01\n" +
 	"\x11TrainingReadiness\x12.\n" +
-	"\x13artifact_disk_bytes\x18\x01 \x01(\x03R\x11artifactDiskBytes\"0\n" +
+	"\x13artifact_disk_bytes\x18\x01 \x01(\x03R\x11artifactDiskBytes\x12*\n" +
+	"\x11staged_attempt_id\x18\x02 \x01(\tR\x0fstagedAttemptId\x12.\n" +
+	"\x13staged_train_sha256\x18\x03 \x01(\tR\x11stagedTrainSha256\"0\n" +
 	"\x0fTrainingStopped\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\xa0\x02\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\xc1\x02\n" +
 	"\x0fDesiredTraining\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x15\n" +
@@ -1184,7 +1211,10 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\fmemory_bytes\x18\a \x01(\x03R\vmemoryBytes\x12\x1d\n" +
 	"\n" +
 	"disk_bytes\x18\b \x01(\x03R\tdiskBytes\x12\x16\n" +
-	"\x06cancel\x18\t \x01(\bR\x06cancel\"z\n" +
+	"\x06cancel\x18\t \x01(\bR\x06cancel\x12\x1f\n" +
+	"\vtrain_split\x18\n" +
+	" \x01(\fR\n" +
+	"trainSplit\"z\n" +
 	"\x13DownloadObservation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +

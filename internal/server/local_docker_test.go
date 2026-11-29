@@ -1,9 +1,16 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
+	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,5 +33,45 @@ func TestTrainingSyncRequiresEnrollment(t *testing.T) {
 	msg = &pb.WorkerSample{Node: "worker", TrainingStopped: &pb.TrainingStopped{AttemptId: "invalid"}}
 	if _, err := service.Sync(t.Context(), msg); status.Code(err) != codes.InvalidArgument {
 		t.Fatal("invalid attempt identity accepted", err)
+	}
+}
+
+func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "artifacts")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	artifacts, err := dataset.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer artifacts.Close()
+	service := LocalDocker{TrainingArtifacts: artifacts}
+	id := "00000000-0000-0000-0000-000000000001"
+	input := []byte("{\"prompt\":\"fixture\",\"response\":\"answer\"}\n")
+	work := &pb.DesiredTraining{DatasetId: id, TrainSha256: fmt.Sprintf("%x", sha256.Sum256(input))}
+	if _, err := service.readTrainingSplit(work); status.Code(err) != codes.Unavailable {
+		t.Fatal("missing split", err)
+	}
+	dir := filepath.Join(root, "version-"+id)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "train.jsonl")
+	if err := os.WriteFile(path, input, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := service.readTrainingSplit(work); err != nil || !bytes.Equal(input, data) {
+		t.Fatal("verified split was not returned", err)
+	}
+	corrupt := bytes.Clone(input)
+	corrupt[1] ^= 1
+	for _, invalid := range [][]byte{corrupt, make([]byte, store.CPUTrainingSplitMaxBytes+1)} {
+		if err := os.WriteFile(path, invalid, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if data, err := service.readTrainingSplit(work); status.Code(err) != codes.DataLoss || data != nil {
+			t.Fatal("unverified input sent", err)
+		}
 	}
 }

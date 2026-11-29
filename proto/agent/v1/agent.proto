@@ -81,6 +81,8 @@ message DesiredContainer {
 // Present only for an enrolled worker with a provisioned CPU trainer.
 message TrainingReadiness {
   int64 artifact_disk_bytes = 1;
+  string staged_attempt_id = 2;
+  string staged_train_sha256 = 3;
 }
 
 // An enrolled worker confirms that this exact attempt is no longer running.
@@ -98,6 +100,8 @@ message DesiredTraining {
   int64 memory_bytes = 7;
   int64 disk_bytes = 8;
   bool cancel = 9;
+  // Sent only to the owning worker until it reports the split staged.
+  bytes train_split = 10;
 }
 
 message DownloadObservation {

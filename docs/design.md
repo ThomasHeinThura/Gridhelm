@@ -350,8 +350,12 @@ disk and the verified Qwen3 cache. The controller reserves 6 GiB of memory and
 host memory headroom. A fresh heartbeat and the same worker-row lock used for
 serving and downloads protect admission. An assigned cancellation retains the
 reservation until the owning worker confirms that the attempt stopped.
-Reconnection returns the same attempt ID. The agent's trainer execution and
-artifact transfer are part of the remaining job lifecycle.
+Reconnection returns the same attempt ID. The controller verifies the exact
+training split against its recorded digest and sends at most 1 MiB over that
+worker's mTLS connection. It omits the bytes after a matching staging
+acknowledgement or on a cancellation directive. An unreadable or invalid
+split blocks training. Durable staging and trainer execution on the agent
+are part of the remaining job lifecycle.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a

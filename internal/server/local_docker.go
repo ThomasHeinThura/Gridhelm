@@ -2,24 +2,31 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"net/url"
 	"regexp"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type LocalDocker struct {
 	pb.UnimplementedLocalDockerServiceServer
-	DB        store.Store
-	Authorize func(context.Context, string) error
+	DB                store.Store
+	Authorize         func(context.Context, string) error
+	TrainingArtifacts *dataset.Artifacts
 }
 
 var workID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+var trainingDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredContainer, error) {
 	if s.Authorize != nil {
@@ -31,9 +38,17 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		if s.Authorize == nil {
 			return nil, status.Error(codes.PermissionDenied, "training requires an enrolled worker")
 		}
-		if r.TrainingReadiness.GetArtifactDiskBytes() < 0 ||
+		ready := r.TrainingReadiness
+		stagedID, stagedDigest := ready.GetStagedAttemptId(), ready.GetStagedTrainSha256()
+		if ready.GetArtifactDiskBytes() < 0 ||
+			(stagedID != "" || stagedDigest != "") && (!workID.MatchString(stagedID) || !trainingDigest.MatchString(stagedDigest)) ||
 			r.TrainingStopped != nil && (!workID.MatchString(r.TrainingStopped.AttemptId) || r.DeploymentId != "" || r.Download != nil) {
 			return nil, status.Error(codes.InvalidArgument, "invalid training observation")
+		}
+		if ready != nil && s.TrainingArtifacts == nil {
+			// Preserve recovery of an assigned attempt while closing new admission.
+			r = proto.CloneOf(r)
+			r.TrainingReadiness.ArtifactDiskBytes = 0
 		}
 	}
 	if r.ActivationEndpoint != "" {
@@ -89,7 +104,44 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	if errors.Is(err, store.ErrTrainingStop) {
 		return nil, status.Error(codes.PermissionDenied, "training stop does not match a cancelled attempt assigned to this worker")
 	}
-	return desired, err
+	if err != nil {
+		return nil, err
+	}
+	work := desired.Training
+	ready := r.TrainingReadiness
+	if work != nil && !work.Cancel &&
+		(ready.GetStagedAttemptId() != work.AttemptId || ready.GetStagedTrainSha256() != work.TrainSha256) {
+		work.TrainSplit, err = s.readTrainingSplit(work)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return desired, nil
+}
+
+func (s LocalDocker) readTrainingSplit(work *pb.DesiredTraining) ([]byte, error) {
+	const unavailable = "training split unavailable"
+	if s.TrainingArtifacts == nil {
+		return nil, status.Error(codes.Unavailable, unavailable)
+	}
+	f, err := s.TrainingArtifacts.Split(work.DatasetId, "train")
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, unavailable)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, status.Error(codes.Unavailable, unavailable)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, store.CPUTrainingSplitMaxBytes+1))
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, unavailable)
+	}
+	sum := sha256.Sum256(data)
+	if len(data) == 0 || len(data) > store.CPUTrainingSplitMaxBytes || hex.EncodeToString(sum[:]) != work.TrainSha256 {
+		return nil, status.Error(codes.DataLoss, "training split failed verification")
+	}
+	return data, nil
 }
 
 func (s LocalDocker) Activate(ctx context.Context, r *pb.ActivationRequest) (*pb.DesiredContainer, error) {

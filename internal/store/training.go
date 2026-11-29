@@ -12,7 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const CPUTrainingRecipe = "qwen3-0.6b-cpu-lora-v1"
+const (
+	CPUTrainingRecipe        = "qwen3-0.6b-cpu-lora-v1"
+	CPUTrainingSplitMaxBytes = 1 << 20
+)
 
 var ErrTrainingRequest = errors.New("training requires a valid dataset version, CPU LoRA recipe and idempotency key")
 var ErrTrainingDataset = errors.New("the CPU LoRA training split must contain four rows and fit in 1 MiB")
@@ -62,7 +65,7 @@ func (s Store) QueueTraining(ctx context.Context, project string, actor Actor, r
 		return TrainingJob{}, err
 	}
 	split := d.Splits["train"]
-	if split.Rows != 4 || split.Bytes < 1 || split.Bytes > 1<<20 {
+	if split.Rows != 4 || split.Bytes < 1 || split.Bytes > CPUTrainingSplitMaxBytes {
 		return TrainingJob{}, ErrTrainingDataset
 	}
 	job, err := scanTrainingJob(tx.QueryRow(ctx, `INSERT INTO training_jobs
