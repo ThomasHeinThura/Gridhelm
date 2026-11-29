@@ -6,7 +6,7 @@ gateway with policy, trace every call, train or fine-tune it, and watch the hard
 underneath, from a single DGX Spark up to a multi-node, multi-GPU cluster.
 
 > **Status:** design stage. Nothing here runs yet. This README records the direction
-> agreed on 29 November 2026.
+> agreed on 29 November 2026. The full design is in [docs/design.md](docs/design.md).
 
 ```bash
 gridhelm deploy hf:thinkingmachines/Inkling-2-Mini --engine vllm
