@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/url"
 	"regexp"
@@ -24,6 +25,15 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	if s.Authorize != nil {
 		if err := s.Authorize(ctx, r.Node); err != nil {
 			return nil, err
+		}
+	}
+	if r.TrainingReadiness != nil || r.TrainingStopped != nil {
+		if s.Authorize == nil {
+			return nil, status.Error(codes.PermissionDenied, "training requires an enrolled worker")
+		}
+		if r.TrainingReadiness.GetArtifactDiskBytes() < 0 ||
+			r.TrainingStopped != nil && (!workID.MatchString(r.TrainingStopped.AttemptId) || r.DeploymentId != "" || r.Download != nil) {
+			return nil, status.Error(codes.InvalidArgument, "invalid training observation")
 		}
 	}
 	if r.ActivationEndpoint != "" {
@@ -75,7 +85,11 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 			}
 		}
 	}
-	return s.DB.SyncDocker(ctx, r)
+	desired, err := s.DB.SyncDocker(ctx, r)
+	if errors.Is(err, store.ErrTrainingStop) {
+		return nil, status.Error(codes.PermissionDenied, "training stop does not match a cancelled attempt assigned to this worker")
+	}
+	return desired, err
 }
 
 func (s LocalDocker) Activate(ctx context.Context, r *pb.ActivationRequest) (*pb.DesiredContainer, error) {

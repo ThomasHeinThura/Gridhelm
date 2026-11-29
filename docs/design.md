@@ -342,8 +342,16 @@ The project queue records the immutable dataset ID, training SHA-256, base
 revision, recipe and creator before admission. Project managers submit or
 cancel queued intents. Members can inspect their project's intents. The
 project and idempotency key uniquely identify a submission. A changed input
-with a previously used key fails. Managed admission and serving reservations
-are part of the remaining job lifecycle.
+with a previously used key fails.
+
+For the local CPU profile, the enrolled Docker worker reports trainer artifact
+disk and the verified Qwen3 cache. The controller reserves 6 GiB of memory and
+64 MiB of artifact disk before returning the attempt, while leaving 512 MiB of
+host memory headroom. A fresh heartbeat and the same worker-row lock used for
+serving and downloads protect admission. An assigned cancellation retains the
+reservation until the owning worker confirms that the attempt stopped.
+Reconnection returns the same attempt ID. The agent's trainer execution and
+artifact transfer are part of the remaining job lifecycle.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a

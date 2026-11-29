@@ -156,12 +156,12 @@ func (s Store) RequestDownload(ctx context.Context, r DownloadRequest, key strin
 		case missing > total || missing > disk || disk-missing < docker.DiskMin:
 			return Download{}, fmt.Errorf("%w: insufficient free cache disk", docker.ErrCapacity)
 		}
-		var reserved bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM deployments WHERE node=$1 AND state<>'stopped')`, r.Node).Scan(&reserved); err != nil {
-			return Download{}, err
+		reserved, occupiedErr := workerOccupied(ctx, tx, r.Node)
+		if occupiedErr != nil {
+			return Download{}, occupiedErr
 		}
 		if reserved {
-			return Download{}, fmt.Errorf("%w: worker already has a deployment reservation", docker.ErrCapacity)
+			return Download{}, fmt.Errorf("%w: worker already has a workload reservation", docker.ErrCapacity)
 		}
 		if err = recordOperator(ctx, tx); err != nil {
 			return Download{}, err

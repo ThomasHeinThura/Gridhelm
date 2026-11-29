@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -9,6 +10,17 @@ import (
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"github.com/jackc/pgx/v5"
 )
+
+func trainingDataset(t *testing.T, db Store, ctx context.Context, project, name string, rows int) string {
+	t.Helper()
+	var id string
+	splits := map[string]any{"train": map[string]any{"rows": rows, "sha256": strings.Repeat("1", 64), "bytes": 100}}
+	if err := db.Pool.QueryRow(ctx, `INSERT INTO dataset_versions(project,name,idempotency_key,request_digest,splits,issuer,creator)
+			VALUES($1,$2,$2,decode(repeat('11',32),'hex'),$3,'issuer','manager') RETURNING id::text`, project, name, splits).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
 
 func TestTrainingQueueProjectScopeAndRetry(t *testing.T) {
 	db, ctx := testStore(t)
@@ -20,20 +32,10 @@ func TestTrainingQueueProjectScopeAndRetry(t *testing.T) {
 			('alpha','issuer','manager','manager'),('alpha','issuer','viewer','viewer'),('beta','issuer','other','manager')`); err != nil {
 		t.Fatal(err)
 	}
-	register := func(project, name string, rows int) string {
-		t.Helper()
-		var id string
-		splits := map[string]any{"train": map[string]any{"rows": rows, "sha256": strings.Repeat("1", 64), "bytes": 100}}
-		if err := db.Pool.QueryRow(ctx, `INSERT INTO dataset_versions(project,name,idempotency_key,request_digest,splits,issuer,creator)
-			VALUES($1,$2,$2,decode(repeat('11',32),'hex'),$3,'issuer','manager') RETURNING id::text`, project, name, splits).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	one := register("alpha", "one", 4)
-	two := register("alpha", "two", 4)
-	wrongRows := register("alpha", "ineligible", 1)
-	foreign := register("beta", "outside", 4)
+	one := trainingDataset(t, db, ctx, "alpha", "one", 4)
+	two := trainingDataset(t, db, ctx, "alpha", "two", 4)
+	wrongRows := trainingDataset(t, db, ctx, "alpha", "ineligible", 1)
+	foreign := trainingDataset(t, db, ctx, "beta", "outside", 4)
 	manager, viewer, other := Actor{"issuer", "manager"}, Actor{"issuer", "viewer"}, Actor{"issuer", "other"}
 	req := TrainingRequest{DatasetID: one, Recipe: CPUTrainingRecipe, Key: "stable"}
 	if _, err := db.QueueTraining(ctx, "alpha", viewer, req); !errors.Is(err, ErrForbidden) {

@@ -56,6 +56,8 @@ message WorkerSample {
   bool supports_downloads = 14;
   DownloadObservation download = 15;
   optional bool cache_complete = 16;
+  TrainingReadiness training_readiness = 17;
+  TrainingStopped training_stopped = 18;
 }
 message DesiredContainer {
   string id = 1;
@@ -73,6 +75,29 @@ message DesiredContainer {
   string activation_key = 13;
   DesiredDownload download = 14;
   bool cache_only = 15;
+  DesiredTraining training = 16;
+}
+
+// Present only for an enrolled worker with a provisioned CPU trainer.
+message TrainingReadiness {
+  int64 artifact_disk_bytes = 1;
+}
+
+// An enrolled worker confirms that this exact attempt is no longer running.
+message TrainingStopped {
+  string attempt_id = 1;
+}
+
+message DesiredTraining {
+  string attempt_id = 1;
+  string job_id = 2;
+  string dataset_id = 3;
+  string recipe = 4;
+  string base_revision = 5;
+  string train_sha256 = 6;
+  int64 memory_bytes = 7;
+  int64 disk_bytes = 8;
+  bool cancel = 9;
 }
 
 message DownloadObservation {

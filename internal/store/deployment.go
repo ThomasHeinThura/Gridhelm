@@ -171,9 +171,8 @@ func (s Store) Place(ctx context.Context, r DeployRequest, preview bool) (Deploy
 	if err := docker.Check(r.Memory, r.Disk, mem, disk-download); err != nil {
 		return result, err
 	}
-	var occupied bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM deployments WHERE node=$1 AND state <> 'stopped')
-		OR EXISTS(SELECT FROM worker_downloads WHERE node=$1 AND `+downloadActive+`)`, r.Node).Scan(&occupied); err != nil {
+	occupied, err := workerOccupied(ctx, tx, r.Node)
+	if err != nil {
 		return result, err
 	}
 	if occupied {
@@ -263,6 +262,10 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		desired = &pb.DesiredContainer{}
 	}
 	desired.Download, err = syncDownload(ctx, tx, r)
+	if err != nil {
+		return nil, err
+	}
+	desired.Training, err = syncTraining(ctx, tx, r)
 	if err != nil {
 		return nil, err
 	}

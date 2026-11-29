@@ -7,7 +7,7 @@ const recipe = 'qwen3-0.6b-cpu-lora-v1';
 type TrainingJob = {
   id: string;
   dataset_id: string;
-  state: 'queued' | 'cancelled';
+  state: 'queued' | 'assigned' | 'cancelling' | 'cancelled';
 };
 
 export function TrainingJobs({
@@ -38,8 +38,8 @@ export function TrainingJobs({
     setMessage('');
     try {
       if (cancelID) {
-        await action(path + '/' + cancelID, 'DELETE');
-        setMessage('Training job cancelled.');
+        const job = await action<TrainingJob>(path + '/' + cancelID, 'DELETE');
+        setMessage(job.state === 'cancelling' ? 'Cancellation requested.' : 'Training job cancelled.');
       } else if (dataset) {
         if (pending.current?.dataset !== dataset.id) {
           pending.current = { dataset: dataset.id, key: crypto.randomUUID() };
@@ -104,9 +104,9 @@ export function TrainingJobs({
                 </summary>
                 <p>Job <code>{job.id}</code></p>
                 <p>Dataset version <code>{job.dataset_id}</code></p>
-                {project.role === 'manager' && job.state === 'queued' && (
+                {project.role === 'manager' && (job.state === 'queued' || job.state === 'assigned') && (
                   <Button type="button" disabled={busy || !!jobs.error} onClick={() => change(job.id)}>
-                    Cancel queued job
+                    {job.state === 'queued' ? 'Cancel queued job' : 'Cancel assigned job'}
                   </Button>
                 )}
               </details>

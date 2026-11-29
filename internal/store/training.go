@@ -126,10 +126,10 @@ func (s Store) CancelTraining(ctx context.Context, project string, actor Actor, 
 	if err := projectAccess(ctx, tx, project, actor, true); err != nil {
 		return TrainingJob{}, err
 	}
-	job, err := scanTrainingJob(tx.QueryRow(ctx, `UPDATE training_jobs SET state='cancelled',updated_at=clock_timestamp()
-		WHERE project=$1 AND id=$2 AND state='queued' RETURNING `+trainingFields, project, id))
+	job, err := scanTrainingJob(tx.QueryRow(ctx, `UPDATE training_jobs SET state=CASE state WHEN 'queued' THEN 'cancelled' ELSE 'cancelling' END,updated_at=clock_timestamp()
+		WHERE project=$1 AND id=$2 AND state IN ('queued','assigned') RETURNING `+trainingFields, project, id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return scanTrainingJob(tx.QueryRow(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 AND id=$2 AND state='cancelled'", project, id))
+		return scanTrainingJob(tx.QueryRow(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 AND id=$2 AND state IN ('cancelled','cancelling')", project, id))
 	}
 	if err != nil {
 		return TrainingJob{}, err

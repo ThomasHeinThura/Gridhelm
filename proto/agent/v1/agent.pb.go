@@ -282,6 +282,8 @@ type WorkerSample struct {
 	SupportsDownloads  bool                   `protobuf:"varint,14,opt,name=supports_downloads,json=supportsDownloads,proto3" json:"supports_downloads,omitempty"`
 	Download           *DownloadObservation   `protobuf:"bytes,15,opt,name=download,proto3" json:"download,omitempty"`
 	CacheComplete      *bool                  `protobuf:"varint,16,opt,name=cache_complete,json=cacheComplete,proto3,oneof" json:"cache_complete,omitempty"`
+	TrainingReadiness  *TrainingReadiness     `protobuf:"bytes,17,opt,name=training_readiness,json=trainingReadiness,proto3" json:"training_readiness,omitempty"`
+	TrainingStopped    *TrainingStopped       `protobuf:"bytes,18,opt,name=training_stopped,json=trainingStopped,proto3" json:"training_stopped,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -428,6 +430,20 @@ func (x *WorkerSample) GetCacheComplete() bool {
 	return false
 }
 
+func (x *WorkerSample) GetTrainingReadiness() *TrainingReadiness {
+	if x != nil {
+		return x.TrainingReadiness
+	}
+	return nil
+}
+
+func (x *WorkerSample) GetTrainingStopped() *TrainingStopped {
+	if x != nil {
+		return x.TrainingStopped
+	}
+	return nil
+}
+
 type DesiredContainer struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -445,6 +461,7 @@ type DesiredContainer struct {
 	ActivationKey   string                 `protobuf:"bytes,13,opt,name=activation_key,json=activationKey,proto3" json:"activation_key,omitempty"`
 	Download        *DesiredDownload       `protobuf:"bytes,14,opt,name=download,proto3" json:"download,omitempty"`
 	CacheOnly       bool                   `protobuf:"varint,15,opt,name=cache_only,json=cacheOnly,proto3" json:"cache_only,omitempty"`
+	Training        *DesiredTraining       `protobuf:"bytes,16,opt,name=training,proto3" json:"training,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -584,6 +601,211 @@ func (x *DesiredContainer) GetCacheOnly() bool {
 	return false
 }
 
+func (x *DesiredContainer) GetTraining() *DesiredTraining {
+	if x != nil {
+		return x.Training
+	}
+	return nil
+}
+
+// Present only for an enrolled worker with a provisioned CPU trainer.
+type TrainingReadiness struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ArtifactDiskBytes int64                  `protobuf:"varint,1,opt,name=artifact_disk_bytes,json=artifactDiskBytes,proto3" json:"artifact_disk_bytes,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TrainingReadiness) Reset() {
+	*x = TrainingReadiness{}
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrainingReadiness) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrainingReadiness) ProtoMessage() {}
+
+func (x *TrainingReadiness) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrainingReadiness.ProtoReflect.Descriptor instead.
+func (*TrainingReadiness) Descriptor() ([]byte, []int) {
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *TrainingReadiness) GetArtifactDiskBytes() int64 {
+	if x != nil {
+		return x.ArtifactDiskBytes
+	}
+	return 0
+}
+
+// An enrolled worker confirms that this exact attempt is no longer running.
+type TrainingStopped struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TrainingStopped) Reset() {
+	*x = TrainingStopped{}
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TrainingStopped) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TrainingStopped) ProtoMessage() {}
+
+func (x *TrainingStopped) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TrainingStopped.ProtoReflect.Descriptor instead.
+func (*TrainingStopped) Descriptor() ([]byte, []int) {
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TrainingStopped) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+type DesiredTraining struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	DatasetId     string                 `protobuf:"bytes,3,opt,name=dataset_id,json=datasetId,proto3" json:"dataset_id,omitempty"`
+	Recipe        string                 `protobuf:"bytes,4,opt,name=recipe,proto3" json:"recipe,omitempty"`
+	BaseRevision  string                 `protobuf:"bytes,5,opt,name=base_revision,json=baseRevision,proto3" json:"base_revision,omitempty"`
+	TrainSha256   string                 `protobuf:"bytes,6,opt,name=train_sha256,json=trainSha256,proto3" json:"train_sha256,omitempty"`
+	MemoryBytes   int64                  `protobuf:"varint,7,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	DiskBytes     int64                  `protobuf:"varint,8,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
+	Cancel        bool                   `protobuf:"varint,9,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DesiredTraining) Reset() {
+	*x = DesiredTraining{}
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesiredTraining) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesiredTraining) ProtoMessage() {}
+
+func (x *DesiredTraining) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesiredTraining.ProtoReflect.Descriptor instead.
+func (*DesiredTraining) Descriptor() ([]byte, []int) {
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DesiredTraining) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetDatasetId() string {
+	if x != nil {
+		return x.DatasetId
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetRecipe() string {
+	if x != nil {
+		return x.Recipe
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetBaseRevision() string {
+	if x != nil {
+		return x.BaseRevision
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetTrainSha256() string {
+	if x != nil {
+		return x.TrainSha256
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetMemoryBytes() int64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
+}
+
+func (x *DesiredTraining) GetDiskBytes() int64 {
+	if x != nil {
+		return x.DiskBytes
+	}
+	return 0
+}
+
+func (x *DesiredTraining) GetCancel() bool {
+	if x != nil {
+		return x.Cancel
+	}
+	return false
+}
+
 type DownloadObservation struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -596,7 +818,7 @@ type DownloadObservation struct {
 
 func (x *DownloadObservation) Reset() {
 	*x = DownloadObservation{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -608,7 +830,7 @@ func (x *DownloadObservation) String() string {
 func (*DownloadObservation) ProtoMessage() {}
 
 func (x *DownloadObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -621,7 +843,7 @@ func (x *DownloadObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadObservation.ProtoReflect.Descriptor instead.
 func (*DownloadObservation) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DownloadObservation) GetId() string {
@@ -663,7 +885,7 @@ type DesiredDownload struct {
 
 func (x *DesiredDownload) Reset() {
 	*x = DesiredDownload{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -675,7 +897,7 @@ func (x *DesiredDownload) String() string {
 func (*DesiredDownload) ProtoMessage() {}
 
 func (x *DesiredDownload) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -688,7 +910,7 @@ func (x *DesiredDownload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesiredDownload.ProtoReflect.Descriptor instead.
 func (*DesiredDownload) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DesiredDownload) GetId() string {
@@ -723,7 +945,7 @@ type JoinRequest struct {
 
 func (x *JoinRequest) Reset() {
 	*x = JoinRequest{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -735,7 +957,7 @@ func (x *JoinRequest) String() string {
 func (*JoinRequest) ProtoMessage() {}
 
 func (x *JoinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -748,7 +970,7 @@ func (x *JoinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
 func (*JoinRequest) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *JoinRequest) GetNode() string {
@@ -781,7 +1003,7 @@ type JoinReply struct {
 
 func (x *JoinReply) Reset() {
 	*x = JoinReply{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +1015,7 @@ func (x *JoinReply) String() string {
 func (*JoinReply) ProtoMessage() {}
 
 func (x *JoinReply) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,7 +1028,7 @@ func (x *JoinReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinReply.ProtoReflect.Descriptor instead.
 func (*JoinReply) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *JoinReply) GetCertificateDer() []byte {
@@ -827,7 +1049,7 @@ type ActivationRequest struct {
 
 func (x *ActivationRequest) Reset() {
 	*x = ActivationRequest{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -839,7 +1061,7 @@ func (x *ActivationRequest) String() string {
 func (*ActivationRequest) ProtoMessage() {}
 
 func (x *ActivationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -852,7 +1074,7 @@ func (x *ActivationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivationRequest.ProtoReflect.Descriptor instead.
 func (*ActivationRequest) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ActivationRequest) GetNode() string {
@@ -898,7 +1120,7 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x13_memory_total_bytes\"\x0e\n" +
 	"\fHeartbeatAck\"\"\n" +
 	"\x0eExternalModels\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xfb\x04\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\x9f\x06\n" +
 	"\fWorkerSample\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12)\n" +
 	"\x10available_memory\x18\x02 \x01(\x03R\x0favailableMemory\x12%\n" +
@@ -918,8 +1140,10 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x0eproxy_endpoint\x18\r \x01(\tR\rproxyEndpoint\x12-\n" +
 	"\x12supports_downloads\x18\x0e \x01(\bR\x11supportsDownloads\x12B\n" +
 	"\bdownload\x18\x0f \x01(\v2&.gridhelm.agent.v1.DownloadObservationR\bdownload\x12*\n" +
-	"\x0ecache_complete\x18\x10 \x01(\bH\x00R\rcacheComplete\x88\x01\x01B\x11\n" +
-	"\x0f_cache_complete\"\xf8\x03\n" +
+	"\x0ecache_complete\x18\x10 \x01(\bH\x00R\rcacheComplete\x88\x01\x01\x12S\n" +
+	"\x12training_readiness\x18\x11 \x01(\v2$.gridhelm.agent.v1.TrainingReadinessR\x11trainingReadiness\x12M\n" +
+	"\x10training_stopped\x18\x12 \x01(\v2\".gridhelm.agent.v1.TrainingStoppedR\x0ftrainingStoppedB\x11\n" +
+	"\x0f_cache_complete\"\xb8\x04\n" +
 	"\x10DesiredContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04stop\x18\x02 \x01(\bR\x04stop\x12!\n" +
@@ -941,7 +1165,26 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x0eactivation_key\x18\r \x01(\tR\ractivationKey\x12>\n" +
 	"\bdownload\x18\x0e \x01(\v2\".gridhelm.agent.v1.DesiredDownloadR\bdownload\x12\x1d\n" +
 	"\n" +
-	"cache_only\x18\x0f \x01(\bR\tcacheOnly\"z\n" +
+	"cache_only\x18\x0f \x01(\bR\tcacheOnly\x12>\n" +
+	"\btraining\x18\x10 \x01(\v2\".gridhelm.agent.v1.DesiredTrainingR\btraining\"C\n" +
+	"\x11TrainingReadiness\x12.\n" +
+	"\x13artifact_disk_bytes\x18\x01 \x01(\x03R\x11artifactDiskBytes\"0\n" +
+	"\x0fTrainingStopped\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\xa0\x02\n" +
+	"\x0fDesiredTraining\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12\x1d\n" +
+	"\n" +
+	"dataset_id\x18\x03 \x01(\tR\tdatasetId\x12\x16\n" +
+	"\x06recipe\x18\x04 \x01(\tR\x06recipe\x12#\n" +
+	"\rbase_revision\x18\x05 \x01(\tR\fbaseRevision\x12!\n" +
+	"\ftrain_sha256\x18\x06 \x01(\tR\vtrainSha256\x12!\n" +
+	"\fmemory_bytes\x18\a \x01(\x03R\vmemoryBytes\x12\x1d\n" +
+	"\n" +
+	"disk_bytes\x18\b \x01(\x03R\tdiskBytes\x12\x16\n" +
+	"\x06cancel\x18\t \x01(\bR\x06cancel\"z\n" +
 	"\x13DownloadObservation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
@@ -984,7 +1227,7 @@ func file_proto_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_proto_agent_v1_agent_proto_rawDescData
 }
 
-var file_proto_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_proto_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_proto_agent_v1_agent_proto_goTypes = []any{
 	(*Heartbeat)(nil),           // 0: gridhelm.agent.v1.Heartbeat
 	(*Device)(nil),              // 1: gridhelm.agent.v1.Device
@@ -992,30 +1235,36 @@ var file_proto_agent_v1_agent_proto_goTypes = []any{
 	(*ExternalModels)(nil),      // 3: gridhelm.agent.v1.ExternalModels
 	(*WorkerSample)(nil),        // 4: gridhelm.agent.v1.WorkerSample
 	(*DesiredContainer)(nil),    // 5: gridhelm.agent.v1.DesiredContainer
-	(*DownloadObservation)(nil), // 6: gridhelm.agent.v1.DownloadObservation
-	(*DesiredDownload)(nil),     // 7: gridhelm.agent.v1.DesiredDownload
-	(*JoinRequest)(nil),         // 8: gridhelm.agent.v1.JoinRequest
-	(*JoinReply)(nil),           // 9: gridhelm.agent.v1.JoinReply
-	(*ActivationRequest)(nil),   // 10: gridhelm.agent.v1.ActivationRequest
+	(*TrainingReadiness)(nil),   // 6: gridhelm.agent.v1.TrainingReadiness
+	(*TrainingStopped)(nil),     // 7: gridhelm.agent.v1.TrainingStopped
+	(*DesiredTraining)(nil),     // 8: gridhelm.agent.v1.DesiredTraining
+	(*DownloadObservation)(nil), // 9: gridhelm.agent.v1.DownloadObservation
+	(*DesiredDownload)(nil),     // 10: gridhelm.agent.v1.DesiredDownload
+	(*JoinRequest)(nil),         // 11: gridhelm.agent.v1.JoinRequest
+	(*JoinReply)(nil),           // 12: gridhelm.agent.v1.JoinReply
+	(*ActivationRequest)(nil),   // 13: gridhelm.agent.v1.ActivationRequest
 }
 var file_proto_agent_v1_agent_proto_depIdxs = []int32{
 	1,  // 0: gridhelm.agent.v1.Heartbeat.devices:type_name -> gridhelm.agent.v1.Device
 	3,  // 1: gridhelm.agent.v1.Heartbeat.external_models:type_name -> gridhelm.agent.v1.ExternalModels
-	6,  // 2: gridhelm.agent.v1.WorkerSample.download:type_name -> gridhelm.agent.v1.DownloadObservation
-	7,  // 3: gridhelm.agent.v1.DesiredContainer.download:type_name -> gridhelm.agent.v1.DesiredDownload
-	0,  // 4: gridhelm.agent.v1.AgentService.Connect:input_type -> gridhelm.agent.v1.Heartbeat
-	4,  // 5: gridhelm.agent.v1.LocalDockerService.Sync:input_type -> gridhelm.agent.v1.WorkerSample
-	10, // 6: gridhelm.agent.v1.LocalDockerService.Activate:input_type -> gridhelm.agent.v1.ActivationRequest
-	8,  // 7: gridhelm.agent.v1.Enrollment.Join:input_type -> gridhelm.agent.v1.JoinRequest
-	2,  // 8: gridhelm.agent.v1.AgentService.Connect:output_type -> gridhelm.agent.v1.HeartbeatAck
-	5,  // 9: gridhelm.agent.v1.LocalDockerService.Sync:output_type -> gridhelm.agent.v1.DesiredContainer
-	5,  // 10: gridhelm.agent.v1.LocalDockerService.Activate:output_type -> gridhelm.agent.v1.DesiredContainer
-	9,  // 11: gridhelm.agent.v1.Enrollment.Join:output_type -> gridhelm.agent.v1.JoinReply
-	8,  // [8:12] is the sub-list for method output_type
-	4,  // [4:8] is the sub-list for method input_type
-	4,  // [4:4] is the sub-list for extension type_name
-	4,  // [4:4] is the sub-list for extension extendee
-	0,  // [0:4] is the sub-list for field type_name
+	9,  // 2: gridhelm.agent.v1.WorkerSample.download:type_name -> gridhelm.agent.v1.DownloadObservation
+	6,  // 3: gridhelm.agent.v1.WorkerSample.training_readiness:type_name -> gridhelm.agent.v1.TrainingReadiness
+	7,  // 4: gridhelm.agent.v1.WorkerSample.training_stopped:type_name -> gridhelm.agent.v1.TrainingStopped
+	10, // 5: gridhelm.agent.v1.DesiredContainer.download:type_name -> gridhelm.agent.v1.DesiredDownload
+	8,  // 6: gridhelm.agent.v1.DesiredContainer.training:type_name -> gridhelm.agent.v1.DesiredTraining
+	0,  // 7: gridhelm.agent.v1.AgentService.Connect:input_type -> gridhelm.agent.v1.Heartbeat
+	4,  // 8: gridhelm.agent.v1.LocalDockerService.Sync:input_type -> gridhelm.agent.v1.WorkerSample
+	13, // 9: gridhelm.agent.v1.LocalDockerService.Activate:input_type -> gridhelm.agent.v1.ActivationRequest
+	11, // 10: gridhelm.agent.v1.Enrollment.Join:input_type -> gridhelm.agent.v1.JoinRequest
+	2,  // 11: gridhelm.agent.v1.AgentService.Connect:output_type -> gridhelm.agent.v1.HeartbeatAck
+	5,  // 12: gridhelm.agent.v1.LocalDockerService.Sync:output_type -> gridhelm.agent.v1.DesiredContainer
+	5,  // 13: gridhelm.agent.v1.LocalDockerService.Activate:output_type -> gridhelm.agent.v1.DesiredContainer
+	12, // 14: gridhelm.agent.v1.Enrollment.Join:output_type -> gridhelm.agent.v1.JoinReply
+	11, // [11:15] is the sub-list for method output_type
+	7,  // [7:11] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_proto_agent_v1_agent_proto_init() }
@@ -1031,7 +1280,7 @@ func file_proto_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_agent_v1_agent_proto_rawDesc), len(file_proto_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   3,
 		},
