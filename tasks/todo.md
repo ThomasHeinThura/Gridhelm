@@ -17,14 +17,14 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is durable training jobs (M5.6).
+Checkpoint ef8e654 was verified on origin. Next deliverable is held-out evaluation and registry (M5.7).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
 - [x] M5.3 · Deploy from cache without upstream access and stream a response.
 - [x] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
 - [x] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
-- [ ] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
+- [x] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
 - [ ] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
 - [ ] M5.8 · Verify the same client across base, candidate and rollback.
 - [ ] M5.9 · Restore the dataset, checkpoint, model version, trace and route history.
@@ -121,3 +121,9 @@ Focused race-enabled server, store and runtime checks plus PostgreSQL-backed `ma
 Implementation `db4789a89bca534b12888268e06f6e90bcfaa5ce`. The enrolled MacBook Docker worker resumed a cancelled job using the CLI and the recorded digest. The job retained its ID and ran exactly one new attempt. The trainer started at the saved optimizer step 2 and both adapter digests matched an uninterrupted job on the same input. An unknown digest and a changed digest under the same resume key each returned HTTP 409. Same-length corruption of an owned checkpoint yielded a failed attempt before Docker created a trainer. All fixtures were disposable and used the existing PostgreSQL instance.
 
 Race-enabled store tests covered job replay, viewer denial and same-worker placement. A focused Chrome fixture verified the keyboard resume button and posted digest. PostgreSQL-backed `make test lint build portal` passed. Abrupt loss before a checkpoint and MLflow run identity remain open.
+
+### MLflow identity and job recovery verification · 29 November 2026
+
+Implementation `76a838a6496d4e3a075a6d969df34d0baa2b71b4`. On the MacBook, a native controller, enrolled Docker worker and disposable experiment on the existing MLflow 3.18.0 service verified one run per executed training job. The CLI returned the same run ID after controller and agent restart and after checkpoint resume. MLflow search returned one matching run. PostgreSQL-backed `make test lint build portal`, 11 scoped Chrome design checks, and race-enabled MLflow and store tests passed.
+
+A simulated lost create response never caused a second create and recovered the original run by job tag. Duplicate or mismatched run provenance was rejected. An abrupt Docker exit 137 before a checkpoint produced one failed attempt, released its reservation after exit, and returned 409 on resume. The disposable MLflow experiment was retired, and the training containers, storage volumes, keys and fixture schema were removed. M5.6 is complete for the MacBook CPU profile. Held-out scoring, metric and artifact linkage, candidate registry and GPU qualification remain open.
