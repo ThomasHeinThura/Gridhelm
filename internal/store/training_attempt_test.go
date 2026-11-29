@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -16,7 +17,8 @@ func TestTrainingAdmissionAndConfirmedRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Pool.Exec(ctx, `INSERT INTO projects(name) VALUES ('alpha');
-		INSERT INTO project_memberships(project,issuer,subject,role) VALUES ('alpha','issuer','manager','manager')`); err != nil {
+		INSERT INTO project_memberships(project,issuer,subject,role) VALUES
+		('alpha','issuer','manager','manager'),('alpha','issuer','viewer','viewer')`); err != nil {
 		t.Fatal(err)
 	}
 	actor := Actor{"issuer", "manager"}
@@ -151,7 +153,7 @@ func TestTrainingAdmissionAndConfirmedRelease(t *testing.T) {
 	if desired := check(owner); desired.Training.GetAttemptId() != win.assignment.AttemptId {
 		t.Fatalf("reconnect changed the active attempt: %v", desired)
 	}
-	owner.TrainingStopped = &pb.TrainingStopped{AttemptId: win.assignment.AttemptId}
+	owner.TrainingStopped = &pb.TrainingStopped{AttemptId: win.assignment.AttemptId, CheckpointSha256: strings.Repeat("1", 64)}
 	if _, err := db.SyncDocker(ctx, owner); !errors.Is(err, ErrTrainingStop) {
 		t.Fatal("unsolicited stop released training", err)
 	}
@@ -181,6 +183,39 @@ func TestTrainingAdmissionAndConfirmedRelease(t *testing.T) {
 	if _, err := db.Place(ctx, spec, true); err != nil {
 		t.Fatal("placement blocked after verified stop", err)
 	}
+
+	resume := TrainingResumeRequest{CheckpointSHA256: strings.Repeat("1", 64), Key: "resume"}
+	if _, err := db.ResumeTraining(ctx, "alpha", Actor{"issuer", "viewer"}, job.ID, resume); !errors.Is(err, ErrForbidden) {
+		t.Fatal("viewer resume", err)
+	}
+	wrongCheckpoint := resume
+	wrongCheckpoint.CheckpointSHA256 = strings.Repeat("2", 64)
+	if _, err := db.ResumeTraining(ctx, "alpha", actor, job.ID, wrongCheckpoint); !errors.Is(err, ErrTrainingCheckpoint) {
+		t.Fatal("unverified checkpoint resumed", err)
+	}
+	for range 2 {
+		if resumed, err := db.ResumeTraining(ctx, "alpha", actor, job.ID, resume); err != nil || resumed.ID != job.ID || resumed.State != "queued" {
+			t.Fatal("resume failed to preserve the same job ID", resumed, err)
+		}
+	}
+	if _, err := db.ResumeTraining(ctx, "alpha", actor, job.ID, wrongCheckpoint); !errors.Is(err, ErrConflict) {
+		t.Fatal("resume reused a key with different input", err)
+	}
+	for _, node := range []string{"worker", "other"} {
+		if node != win.node && check(sample(node)).Training != nil {
+			t.Fatal("resume was assigned outside of the checkpoint's worker")
+		}
+	}
+	resumed := check(sample(win.node)).Training
+	if resumed.GetJobId() != job.ID || resumed.GetAttemptId() == win.assignment.AttemptId ||
+		resumed.GetResumeAttemptId() != win.assignment.AttemptId || resumed.GetResumeCheckpointSha256() != resume.CheckpointSHA256 {
+		t.Fatalf("resume assignment did not preserve checkpoint provenance: %v", resumed)
+	}
+	if _, err := db.CancelTraining(ctx, "alpha", actor, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	owner.TrainingStopped = &pb.TrainingStopped{AttemptId: resumed.AttemptId}
+	check(owner)
 	if _, err := db.QueueTraining(ctx, "alpha", actor, TrainingRequest{DatasetID: dataset, Recipe: CPUTrainingRecipe, Key: "race"}); err != nil {
 		t.Fatal(err)
 	}

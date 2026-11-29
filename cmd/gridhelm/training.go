@@ -14,7 +14,7 @@ import (
 )
 
 func trainingCommand(args []string, out io.Writer) error {
-	const usage = "usage: gridhelm training {list PROJECT | status PROJECT ID | cancel PROJECT ID | submit PROJECT DATASET_ID --key KEY}"
+	const usage = "usage: gridhelm training {list PROJECT | status PROJECT ID | cancel PROJECT ID | submit PROJECT DATASET_ID --key KEY | resume PROJECT JOB_ID --checkpoint SHA256 --key KEY}"
 	if len(args) < 2 || !store.DeploymentName.MatchString(args[1]) {
 		return errors.New(usage)
 	}
@@ -34,19 +34,27 @@ func trainingCommand(args []string, out io.Writer) error {
 		if args[0] == "cancel" {
 			method = http.MethodDelete
 		}
-	case "submit":
+	case "submit", "resume":
 		if len(args) < 3 || !store.DownloadID.MatchString(args[2]) {
 			return errors.New(usage)
 		}
-		flags := flag.NewFlagSet("training submit", flag.ContinueOnError)
+		flags := flag.NewFlagSet("training "+args[0], flag.ContinueOnError)
 		flags.SetOutput(out)
-		req := store.TrainingRequest{DatasetID: args[2], Recipe: store.CPUTrainingRecipe}
-		flags.StringVar(&req.Key, "key", "", "stable idempotency key for this training job")
+		key := flags.String("key", "", "stable idempotency key for this request")
+		var checkpoint *string
+		if args[0] == "resume" {
+			checkpoint = flags.String("checkpoint", "", "SHA-256 from the completed attempt")
+			path += "/" + args[2] + "/resume"
+		}
 		if err := flags.Parse(args[3:]); err != nil {
 			return err
 		}
-		if flags.NArg() != 0 || req.Key == "" {
+		if flags.NArg() != 0 || *key == "" || checkpoint != nil && *checkpoint == "" {
 			return errors.New(usage)
+		}
+		var req any = store.TrainingRequest{DatasetID: args[2], Recipe: store.CPUTrainingRecipe, Key: *key}
+		if checkpoint != nil {
+			req = store.TrainingResumeRequest{CheckpointSHA256: *checkpoint, Key: *key}
 		}
 		payload, err := json.Marshal(req)
 		if err != nil {

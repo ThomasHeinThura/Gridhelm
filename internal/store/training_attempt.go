@@ -72,10 +72,12 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 	}
 	var assignment pb.DesiredTraining
 	err := tx.QueryRow(ctx, `SELECT a.id::text,j.id::text,j.dataset_id::text,j.recipe,j.base_revision,j.train_sha256,
-		a.reserved_memory_bytes,a.reserved_disk_bytes,j.state='cancelling'
-		FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id WHERE a.node=$1 AND a.stopped_at IS NULL`, sample.Node).
+		a.reserved_memory_bytes,a.reserved_disk_bytes,j.state='cancelling',coalesce(prior.id::text,''),
+		coalesce(prior.checkpoint_sha256,'')
+		FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id
+		LEFT JOIN training_attempts prior ON prior.id=j.resume_from_attempt WHERE a.node=$1 AND a.stopped_at IS NULL`, sample.Node).
 		Scan(&assignment.AttemptId, &assignment.JobId, &assignment.DatasetId, &assignment.Recipe, &assignment.BaseRevision,
-			&assignment.TrainSha256, &assignment.MemoryBytes, &assignment.DiskBytes, &assignment.Cancel)
+			&assignment.TrainSha256, &assignment.MemoryBytes, &assignment.DiskBytes, &assignment.Cancel, &assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256)
 	if err == nil {
 		return &assignment, nil
 	}
@@ -94,10 +96,13 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 	if err != nil || occupied {
 		return nil, err
 	}
-	err = tx.QueryRow(ctx, `SELECT id::text,dataset_id::text,recipe,base_revision,train_sha256 FROM training_jobs
-		WHERE state='queued' AND recipe=$1 AND base_revision=$2 ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED`,
-		CPUTrainingRecipe, vllm.Commit).
-		Scan(&assignment.JobId, &assignment.DatasetId, &assignment.Recipe, &assignment.BaseRevision, &assignment.TrainSha256)
+	err = tx.QueryRow(ctx, `SELECT j.id::text,j.dataset_id::text,j.recipe,j.base_revision,j.train_sha256,
+		coalesce(prior.id::text,''),coalesce(prior.checkpoint_sha256,'')
+		FROM training_jobs j LEFT JOIN training_attempts prior ON prior.id=j.resume_from_attempt
+		WHERE j.state='queued' AND j.recipe=$1 AND j.base_revision=$2 AND (prior.id IS NULL OR prior.node=$3)
+		ORDER BY j.created_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, CPUTrainingRecipe, vllm.Commit, sample.Node).
+		Scan(&assignment.JobId, &assignment.DatasetId, &assignment.Recipe, &assignment.BaseRevision, &assignment.TrainSha256,
+			&assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

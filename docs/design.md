@@ -360,8 +360,10 @@ pinned image runs offline with the existing model cache and runner read-only.
 The agent preserves attempts on reconnect and reports terminal state only
 after Docker confirms it. It checks output files against the trainer's
 reported digests before recording a result or a recoverable checkpoint.
-Managed checkpoint resume and MLflow tracking are part of the remaining job
-lifecycle.
+A resume request pins the checkpoint digest and allocates a new attempt
+for the same job on the worker that owns the checkpoint. That worker stages
+and verifies the previous bytes before creating the container. MLflow run
+identity remains a separate gate.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a

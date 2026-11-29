@@ -115,6 +115,11 @@ a job. One confirmed trainer container owns each attempt. The model cache
 and runner mounts are read-only. The trainer writes to its own attempt
 directory and has networking and swap disabled. The worker checks adapter and
 checkpoint digests against the trainer's result before acknowledging exit.
+Resume a cancelled job with the checkpoint digest shown in its status.
+Gridhelm keeps the job ID, pins the new attempt to the original worker and
+copies the verified checkpoint into the new private attempt directory.
+Missing or corrupted bytes cause the resumed attempt to fail before Docker
+launches it.
 
 ## Scope
 
@@ -122,5 +127,5 @@ The reload prompt is one of the training rows. The captured response tests
 adapter usability. Held-out scoring, promotion thresholds and the MLflow
 candidate record are M5.7 work. The managed pilot covers admission, serving
 reservation protection, controller reconnect, job completion and cancellation.
-Managed resume, abrupt loss and MLflow run identity remain open. Unsloth
+Abrupt loss and MLflow run identity remain open. Unsloth
 and GPU qualification require a separately authorized environment.

@@ -24,8 +24,11 @@ const (
 	CPUTrainingMemory   = 6 << 30
 	CPUTrainingDisk     = 64 << 20
 	trainerUID          = 65532
+	maxCheckpointBytes  = 16 << 20
 	trainingRoot        = "/training"
 )
+
+var errResumeCheckpoint = errors.New("resume checkpoint failed verification")
 
 var trainerDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
@@ -130,6 +133,8 @@ func (t *TrainingRunner) Readiness() *pb.TrainingReadiness {
 
 func (t *TrainingRunner) Apply(ctx context.Context, d *pb.DesiredTraining, memory int64) (*pb.TrainingStopped, error) {
 	if !uuid.MatchString(d.AttemptId) || !uuid.MatchString(d.JobId) ||
+		(d.ResumeAttemptId != "" || d.ResumeCheckpointSha256 != "") &&
+			(!uuid.MatchString(d.ResumeAttemptId) || d.ResumeAttemptId == d.AttemptId || !trainerDigest.MatchString(d.ResumeCheckpointSha256)) ||
 		d.Recipe != CPUTrainingRecipe || d.BaseRevision != vllm.Commit || !trainerDigest.MatchString(d.TrainSha256) ||
 		d.MemoryBytes != CPUTrainingMemory || d.DiskBytes != CPUTrainingDisk {
 		return nil, errors.New("invalid CPU training assignment")
@@ -171,20 +176,27 @@ func (t *TrainingRunner) Apply(ctx context.Context, d *pb.DesiredTraining, memor
 		}
 		if err := t.stage(d); err != nil {
 			t.staged, t.stagedHash = "", ""
+			if errors.Is(err, errResumeCheckpoint) {
+				return &pb.TrainingStopped{AttemptId: d.AttemptId, Outcome: "failed"}, nil
+			}
 			return nil, err
 		}
-		id, err = command(ctx, "create", "--pull=never", "--init", "--name", "gridhelm-train-"+d.AttemptId,
-			"--label", "gridhelm.training="+d.AttemptId, "--label", "gridhelm.node="+t.worker.Node,
+		args := []string{"create", "--pull=never", "--init", "--name", "gridhelm-train-" + d.AttemptId,
+			"--label", "gridhelm.training=" + d.AttemptId, "--label", "gridhelm.node=" + t.worker.Node,
 			"--network=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 			"--memory", fmt.Sprint(d.MemoryBytes), "--memory-swap", fmt.Sprint(d.MemoryBytes), "--cpus=4",
 			"--user=65532:65532", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
 			"-e", "HOME=/tmp", "-e", "PYTHONHASHSEED=0", "-e", "PYTHONDONTWRITEBYTECODE=1",
-			"--mount", "type=bind,src="+t.runner+",dst=/runner,readonly",
-			"--mount", "type=volume,src="+t.worker.Volume+",dst=/cache,readonly",
-			"--mount", "type=volume,src="+t.volume+",dst=/work,volume-subpath="+d.AttemptId,
-			"--entrypoint", "python", t.image, "/runner/cpu_lora.py", "--base", "/cache/"+vllm.Directory,
+			"--mount", "type=bind,src=" + t.runner + ",dst=/runner,readonly",
+			"--mount", "type=volume,src=" + t.worker.Volume + ",dst=/cache,readonly",
+			"--mount", "type=volume,src=" + t.volume + ",dst=/work,volume-subpath=" + d.AttemptId,
+			"--entrypoint", "python", t.image, "/runner/cpu_lora.py", "--base", "/cache/" + vllm.Directory,
 			"--adapter", "/work/adapter", "train", "--train", "/work/train.jsonl",
-			"--train-sha256", d.TrainSha256, "--checkpoint", "/work/checkpoint.safetensors")
+			"--train-sha256", d.TrainSha256, "--checkpoint", "/work/checkpoint.safetensors"}
+		if d.ResumeAttemptId != "" {
+			args = append(args, "--resume", "/work/resume.safetensors", "--resume-sha256", d.ResumeCheckpointSha256)
+		}
+		id, err = command(ctx, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -235,31 +247,73 @@ func (t *TrainingRunner) stage(d *pb.DesiredTraining) error {
 			fmt.Sprintf("%x", sha256.Sum256(d.TrainSplit)) != d.TrainSha256 {
 			return errors.New("training split failed verification")
 		}
-		if err := dir.Remove(".train"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		f, err := dir.OpenFile(".train", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
-		if err != nil {
-			return err
-		}
-		_, writeErr := f.Write(d.TrainSplit)
-		if err := errors.Join(writeErr, f.Chown(trainerUID, trainerUID), f.Sync(), f.Close()); err != nil {
-			return err
-		}
-		if err := dir.Rename(".train", "train.jsonl"); err != nil {
-			return err
-		}
-		if err := syncTrainingDir(dir); err != nil {
+		if err := stageTrainingFile(dir, "train.jsonl", d.TrainSplit); err != nil {
 			return err
 		}
 	} else {
 		return err
+	}
+	if d.ResumeAttemptId != "" {
+		if err := t.stageCheckpoint(dir, d); err != nil {
+			return err
+		}
 	}
 	if err := syncTrainingDir(t.root); err != nil {
 		return err
 	}
 	t.staged, t.stagedHash = d.AttemptId, d.TrainSha256
 	return nil
+}
+
+func (t *TrainingRunner) stageCheckpoint(dir *os.Root, d *pb.DesiredTraining) error {
+	if existing, err := trainingFileDigest(dir, "resume.safetensors", maxCheckpointBytes); err == nil {
+		if existing != d.ResumeCheckpointSha256 {
+			return errResumeCheckpoint
+		}
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return errResumeCheckpoint
+	}
+	f, err := t.root.Open(d.ResumeAttemptId + "/checkpoint.safetensors")
+	if errors.Is(err, fs.ErrNotExist) {
+		return errResumeCheckpoint
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return errResumeCheckpoint
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCheckpointBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 || len(data) > maxCheckpointBytes ||
+		fmt.Sprintf("%x", sha256.Sum256(data)) != d.ResumeCheckpointSha256 {
+		return errResumeCheckpoint
+	}
+	return stageTrainingFile(dir, "resume.safetensors", data)
+}
+
+func stageTrainingFile(dir *os.Root, name string, data []byte) error {
+	temp := "." + name
+	if err := dir.Remove(temp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	f, err := dir.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0400)
+	if err != nil {
+		return err
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Chown(trainerUID, trainerUID), f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := dir.Rename(temp, name); err != nil {
+		return err
+	}
+	return syncTrainingDir(dir)
 }
 
 func syncTrainingDir(dir *os.Root) error {
@@ -336,7 +390,7 @@ func (t *TrainingRunner) stopped(ctx context.Context, d *pb.DesiredTraining, id,
 		}
 		report.AdapterSha256, report.ConfigSha256 = adapter, config
 	} else if trainerDigest.MatchString(result.Checkpoint) {
-		digest, err := trainingFileDigest(t.root, d.AttemptId+"/checkpoint.safetensors", 16<<20)
+		digest, err := trainingFileDigest(t.root, d.AttemptId+"/checkpoint.safetensors", maxCheckpointBytes)
 		if err == nil && digest == result.Checkpoint {
 			report.CheckpointSha256 = digest
 		}

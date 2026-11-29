@@ -7,6 +7,7 @@ const recipe = 'qwen3-0.6b-cpu-lora-v1';
 type TrainingJob = {
   id: string;
   dataset_id: string;
+  checkpoint_sha256?: string;
   state: 'queued' | 'assigned' | 'cancelling' | 'cancelled' | 'succeeded' | 'failed';
 };
 
@@ -24,30 +25,41 @@ export function TrainingJobs({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const pending = useRef<{ dataset: string; key: string } | null>(null);
+  const pending = useRef<{ signature: string; key: string } | null>(null);
   const jobs = useSnapshot<TrainingJob[]>(path, revision);
   const eligible = datasets?.filter(
     ({ splits: { train } }) => train.rows === 4 && train.bytes <= 2 ** 20,
   );
   const dataset = eligible?.find(({ id }) => id === selected);
 
-  async function change(cancelID?: string) {
-    if (busy || (!cancelID && !dataset)) return;
+  function requestKey(signature: string) {
+    if (pending.current?.signature !== signature) {
+      pending.current = { signature, key: crypto.randomUUID() };
+    }
+    return pending.current.key;
+  }
+
+  async function change(job?: TrainingJob) {
+    if (busy || (!job && !dataset)) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      if (cancelID) {
-        const job = await action<TrainingJob>(path + '/' + cancelID, 'DELETE');
-        setMessage(job.state === 'cancelling' ? 'Cancellation requested.' : 'Training job cancelled.');
+      if (job && (job.state === 'queued' || job.state === 'assigned')) {
+        const changed = await action<TrainingJob>(path + '/' + job.id, 'DELETE');
+        setMessage(changed.state === 'cancelling' ? 'Cancellation requested.' : 'Training job cancelled.');
+      } else if (job?.checkpoint_sha256) {
+        await action(path + '/' + job.id + '/resume', 'POST', {
+          checkpoint_sha256: job.checkpoint_sha256,
+          idempotency_key: requestKey(job.id + ':' + job.checkpoint_sha256),
+        });
+        pending.current = null;
+        setMessage('Checkpoint resume queued.');
       } else if (dataset) {
-        if (pending.current?.dataset !== dataset.id) {
-          pending.current = { dataset: dataset.id, key: crypto.randomUUID() };
-        }
         await action(path, 'POST', {
           dataset_id: dataset.id,
           recipe,
-          idempotency_key: pending.current.key,
+          idempotency_key: requestKey(dataset.id),
         });
         pending.current = null;
         select('');
@@ -105,8 +117,13 @@ export function TrainingJobs({
                 <p>Job <code>{job.id}</code></p>
                 <p>Dataset version <code>{job.dataset_id}</code></p>
                 {project.role === 'manager' && (job.state === 'queued' || job.state === 'assigned') && (
-                  <Button type="button" disabled={busy || !!jobs.error} onClick={() => change(job.id)}>
+                  <Button type="button" disabled={busy || !!jobs.error} onClick={() => change(job)}>
                     {job.state === 'queued' ? 'Cancel queued job' : 'Cancel assigned job'}
+                  </Button>
+                )}
+                {project.role === 'manager' && (job.state === 'cancelled' || job.state === 'failed') && job.checkpoint_sha256 && (
+                  <Button type="button" disabled={busy || !!jobs.error} onClick={() => change(job)}>
+                    Resume from checkpoint
                   </Button>
                 )}
               </details>

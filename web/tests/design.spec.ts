@@ -366,3 +366,28 @@ test('memory gauge exposes its measured value with reduced motion', async ({
     page.locator('.workspace-tools, .fleet-table').first(),
   ).toHaveCSS('animation-name', 'none');
 });
+
+test('project manager resumes a job with its recorded checkpoint', async ({ page }) => {
+  const jobID = '00000000-0000-4000-8000-000000000011';
+  const checkpoint = 'a'.repeat(64);
+  const job = { id: jobID, dataset_id: 'fixture-dataset', state: 'cancelled', checkpoint_sha256: checkpoint };
+  let state = job.state;
+  await page.route('**/portal/api/v1/projects/alpha/training-jobs', (route) =>
+    route.fulfill({ json: [{ ...job, state }] }),
+  );
+  await page.route('**/portal/api/v1/projects/alpha/training-jobs/' + jobID + '/resume', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postDataJSON()).toMatchObject({
+      checkpoint_sha256: checkpoint,
+      idempotency_key: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    });
+    state = 'queued';
+    return route.fulfill({ status: 202, json: { ...job, state } });
+  });
+  await page.goto('/portal/?view=projects');
+  const training = page.getByRole('region', { name: 'Training jobs' });
+  await training.getByText('fixture-dataset · cancelled').press('Enter');
+  await training.getByRole('button', { name: 'Resume from checkpoint' }).press('Enter');
+  await expect(training.getByRole('status')).toHaveText('Checkpoint resume queued.');
+  await expect(training.getByText('fixture-dataset · queued')).toBeVisible();
+});

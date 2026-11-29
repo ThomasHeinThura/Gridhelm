@@ -29,14 +29,24 @@ func trainingEndpoints(mux *http.ServeMux, db store.Store, guard func(projectEnd
 				http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
 				return
 			}
-			var req store.TrainingRequest
+			var job store.TrainingJob
 			decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 			decoder.DisallowUnknownFields()
-			if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
-				http.Error(w, "invalid training request", http.StatusBadRequest)
-				return
+			if id == "" {
+				var req store.TrainingRequest
+				if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+					http.Error(w, "invalid training request", http.StatusBadRequest)
+					return
+				}
+				job, err = db.QueueTraining(ctx, project, actor, req)
+			} else {
+				var req store.TrainingResumeRequest
+				if decoder.Decode(&req) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+					http.Error(w, "invalid training resume request", http.StatusBadRequest)
+					return
+				}
+				job, err = db.ResumeTraining(ctx, project, actor, id, req)
 			}
-			job, err := db.QueueTraining(ctx, project, actor, req)
 			if trainingError(w, r, err) {
 				return
 			}
@@ -59,6 +69,7 @@ func trainingEndpoints(mux *http.ServeMux, db store.Store, guard func(projectEnd
 	for _, pattern := range []string{
 		"POST /v1/projects/{project}/training-jobs", "GET /v1/projects/{project}/training-jobs",
 		"GET /v1/projects/{project}/training-jobs/{id}", "DELETE /v1/projects/{project}/training-jobs/{id}",
+		"POST /v1/projects/{project}/training-jobs/{id}/resume",
 	} {
 		mux.HandleFunc(pattern, handle)
 	}
@@ -72,12 +83,14 @@ func trainingError(w http.ResponseWriter, r *http.Request, err error) bool {
 		http.Error(w, "project access denied", http.StatusForbidden)
 	case errors.Is(err, pgx.ErrNoRows):
 		http.NotFound(w, r)
-	case errors.Is(err, store.ErrTrainingRequest):
+	case errors.Is(err, store.ErrTrainingRequest), errors.Is(err, store.ErrTrainingResumeRequest):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, store.ErrTrainingDataset):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	case errors.Is(err, store.ErrConflict):
-		http.Error(w, "idempotency key already used for a different training job", http.StatusConflict)
+		http.Error(w, "idempotency key already used for different training input", http.StatusConflict)
+	case errors.Is(err, store.ErrTrainingCheckpoint):
+		http.Error(w, err.Error(), http.StatusConflict)
 	default:
 		http.Error(w, "training job operation unavailable", http.StatusServiceUnavailable)
 	}

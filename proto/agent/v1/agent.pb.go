@@ -758,9 +758,11 @@ type DesiredTraining struct {
 	DiskBytes    int64                  `protobuf:"varint,8,opt,name=disk_bytes,json=diskBytes,proto3" json:"disk_bytes,omitempty"`
 	Cancel       bool                   `protobuf:"varint,9,opt,name=cancel,proto3" json:"cancel,omitempty"`
 	// Sent only to the owning worker until it reports the split staged.
-	TrainSplit    []byte `protobuf:"bytes,10,opt,name=train_split,json=trainSplit,proto3" json:"train_split,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	TrainSplit             []byte `protobuf:"bytes,10,opt,name=train_split,json=trainSplit,proto3" json:"train_split,omitempty"`
+	ResumeAttemptId        string `protobuf:"bytes,11,opt,name=resume_attempt_id,json=resumeAttemptId,proto3" json:"resume_attempt_id,omitempty"`
+	ResumeCheckpointSha256 string `protobuf:"bytes,12,opt,name=resume_checkpoint_sha256,json=resumeCheckpointSha256,proto3" json:"resume_checkpoint_sha256,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *DesiredTraining) Reset() {
@@ -861,6 +863,20 @@ func (x *DesiredTraining) GetTrainSplit() []byte {
 		return x.TrainSplit
 	}
 	return nil
+}
+
+func (x *DesiredTraining) GetResumeAttemptId() string {
+	if x != nil {
+		return x.ResumeAttemptId
+	}
+	return ""
+}
+
+func (x *DesiredTraining) GetResumeCheckpointSha256() string {
+	if x != nil {
+		return x.ResumeCheckpointSha256
+	}
+	return ""
 }
 
 type DownloadObservation struct {
@@ -1234,7 +1250,7 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\aoutcome\x18\x02 \x01(\tR\aoutcome\x12%\n" +
 	"\x0eadapter_sha256\x18\x03 \x01(\tR\radapterSha256\x12#\n" +
 	"\rconfig_sha256\x18\x04 \x01(\tR\fconfigSha256\x12+\n" +
-	"\x11checkpoint_sha256\x18\x05 \x01(\tR\x10checkpointSha256\"\xc1\x02\n" +
+	"\x11checkpoint_sha256\x18\x05 \x01(\tR\x10checkpointSha256\"\xa7\x03\n" +
 	"\x0fDesiredTraining\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x15\n" +
@@ -1250,7 +1266,9 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x06cancel\x18\t \x01(\bR\x06cancel\x12\x1f\n" +
 	"\vtrain_split\x18\n" +
 	" \x01(\fR\n" +
-	"trainSplit\"z\n" +
+	"trainSplit\x12*\n" +
+	"\x11resume_attempt_id\x18\v \x01(\tR\x0fresumeAttemptId\x128\n" +
+	"\x18resume_checkpoint_sha256\x18\f \x01(\tR\x16resumeCheckpointSha256\"z\n" +
 	"\x13DownloadObservation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +

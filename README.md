@@ -78,11 +78,14 @@ gridhelm training submit PROJECT DATASET_ID --key REQUEST_KEY
 gridhelm training list PROJECT
 gridhelm training status PROJECT JOB_ID
 gridhelm training cancel PROJECT JOB_ID
+gridhelm training resume PROJECT JOB_ID --checkpoint CHECKPOINT_SHA256 --key RESUME_KEY
 ```
 
 Keep the request key when retrying a submission. Gridhelm returns the same job
 for the same input and returns HTTP 409 if that key already names a different
-training job.
+training job. For a cancelled job with a verified checkpoint, use the digest
+from `training status` or choose **Resume from checkpoint** in the portal.
+Gridhelm queues a new attempt on the worker that owns the checkpoint.
 
 ## Run the complete MacBook test stack
 

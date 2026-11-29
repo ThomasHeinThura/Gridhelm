@@ -106,6 +106,8 @@ message DesiredTraining {
   bool cancel = 9;
   // Sent only to the owning worker until it reports the split staged.
   bytes train_split = 10;
+  string resume_attempt_id = 11;
+  string resume_checkpoint_sha256 = 12;
 }
 
 message DownloadObservation {

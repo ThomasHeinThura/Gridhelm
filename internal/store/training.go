@@ -28,23 +28,28 @@ type TrainingRequest struct {
 }
 
 type TrainingJob struct {
-	ID           string    `json:"id"`
-	Project      string    `json:"project"`
-	DatasetID    string    `json:"dataset_id"`
-	Recipe       string    `json:"recipe"`
-	BaseRevision string    `json:"base_revision"`
-	TrainSHA256  string    `json:"train_sha256"`
-	State        string    `json:"state"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	Project          string    `json:"project"`
+	DatasetID        string    `json:"dataset_id"`
+	Recipe           string    `json:"recipe"`
+	BaseRevision     string    `json:"base_revision"`
+	AttemptID        string    `json:"attempt_id,omitempty"`
+	CheckpointSHA256 string    `json:"checkpoint_sha256,omitempty"`
+	TrainSHA256      string    `json:"train_sha256"`
+	State            string    `json:"state"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
-const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at"
+const latestTrainingAttempt = " FROM training_attempts WHERE job_id=training_jobs.id ORDER BY started_at DESC,id DESC LIMIT 1"
+const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at," +
+	"coalesce((SELECT id::text" + latestTrainingAttempt + "),'')," +
+	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),'')"
 
 func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
 	var job TrainingJob
 	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
-		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt)
+		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256)
 	return job, err
 }
 
