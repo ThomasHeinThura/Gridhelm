@@ -109,3 +109,9 @@ The Sol-led review selected the existing worker-row lock and treated capacity re
 ### Training split delivery verification · 29 November 2026
 
 Implementation `776c77ab23d7829e12ae8d778dcb94f0990d41e2`. A native MacBook `gridhelm-server`, an isolated schema on the existing PostgreSQL instance and two disposable enrolled `grpcurl` clients covered the normal mTLS Sync endpoint. The assigned worker received the exact training bytes. The other enrolled worker received no assignment and an anonymous client was refused. A matching staged digest suppressed retransmission. Same-length corruption returned DataLoss, and a subsequent cancellation reached the owner without sending the split. Race-enabled store and server checks and PostgreSQL-backed `make test lint build` passed. Durable staging, actual trainer execution and MLflow identity remain open.
+
+### Managed CPU worker verification · 29 November 2026
+
+Implementation `e3e530279aedccb9fc1d6a4ddb852f1d6de3ad65`. A real enrolled MacBook Docker agent used ordinary CLI dataset registration and job submission, a dedicated copy of the existing Qwen3 cache and a disposable training volume. One trainer container completed across controller and agent restarts without creating a second attempt. Docker inspection confirmed no network, read-only root and required mounts, 6 GiB memory with swap disabled, and four CPUs. The two persisted adapter digests matched the runner report and files. A second job cancelled after an optimizer step, exited 143 and persisted a checkpoint digest matching its exact file.
+
+Focused race-enabled server, store and runtime checks plus PostgreSQL-backed `make test lint build portal` passed. The disposable worker, trainers, volumes, private keys and schema were removed. Managed resume, abrupt process-loss recovery and MLflow identity remain open.
