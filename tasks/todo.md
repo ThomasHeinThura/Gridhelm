@@ -17,11 +17,11 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is deployment from verified cache (M5.3).
+Checkpoint ef8e654 was verified on origin. Next deliverable is project-owned dataset registration (M5.4).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
-- [ ] M5.3 · Deploy from cache without upstream access and stream a response.
+- [x] M5.3 · Deploy from cache without upstream access and stream a response.
 - [ ] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
 - [ ] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
 - [ ] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
@@ -55,3 +55,11 @@ Implementation `e4d4ed620856f634be968288c18844af0db808c0`. On the MacBook Compos
 Against a disposable Ollama worker, `gridhelm downloads start`, `list` and `status` verified a shared active ID, a 409 for a conflicting key and a 400 for an unpinned revision. Restarting during a held registry request reconciled the same ID. A deliberately corrupted same-size blob yielded SHA-256 failure, zero verified bytes with the final build, and no published manifest or staging file. A clean retry fetched 522,653,767 bytes and published the pinned manifest. The final build reverified those bytes with registry requests held and no engine container. The cold test volume was removed. The verified disposable volume is available for M5.3.
 
 `npm --prefix web run test:browser -- tests/catalog.spec.ts` passed both Chrome cases. The signed-in operator requested and cancelled a held transfer at 375 px with reduced motion, and the operation survived reload. The signed-in viewer could read it and received 403 on both mutations. The broader browser run found a focus race in the existing on-demand placement test. The four opt-in serving tests were skipped in that run. Cold vLLM download with the new operation and managed GPU qualification remain outside this evidence.
+
+## Cache-only deployment verification · 29 November 2026
+
+Implementation `3e295a4fd0b0ef54391bdacfc2e4378fa5c0e385`. PostgreSQL-backed `make test lint build portal` passed on the MacBook development stack. The Linux arm64 and amd64 builds passed. The served JavaScript matched the built bundle. A disposable Ollama worker had the verified M5.2 cache, a pinned local engine image, and a fixture proxy that held registry connections.
+
+`make test-portal` passed 15 Chrome tests with four opt-in serving tests skipped. A signed-in operator followed **Deploy from cache**, previewed zero download bytes, created the deployment and streamed real content from the private OpenAI-compatible endpoint through the terminal `[DONE]` event. The test stopped the deployment and waited for confirmation. The on-demand placement test passed after focus moved into the input when the form mounted.
+
+`gridhelm preview --download` returned the successful download ID and zero download bytes. A different worker and a different pinned profile each got a specific HTTP 409. A deployment admitted while the worker's complete sample was still fresh failed after a required blob was removed before startup. It created no container or staging file, and preview rejected the incomplete cache after the next sample. Both disposable workers and their volumes were removed. Live streaming verification covered Ollama CPU. The vLLM cache-only path and GPU profiles were outside this run.
