@@ -101,5 +101,8 @@ func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys,
 		mux.HandleFunc(p, handle)
 	}
 	datasetEndpoints(mux, db, guard, artifacts)
+	if artifacts != nil {
+		trainingEndpoints(mux, db, guard)
+	}
 	return mux, nil
 }

@@ -338,7 +338,12 @@ adapter in a fresh process. The isolated pilot enforces 6 GiB of memory and four
 CPUs. A bounded safetensors checkpoint captures the adapter, optimizer,
 scheduler, CPU random state and the next training row at an optimizer boundary.
 The runner verifies the checkpoint SHA-256 and input identity before resuming.
-Managed admission and serving reservations are part of the job lifecycle.
+The project queue records the immutable dataset ID, training SHA-256, base
+revision, recipe and creator before admission. Project managers submit or
+cancel queued intents. Members can inspect their project's intents. The
+project and idempotency key uniquely identify a submission. A changed input
+with a previously used key fails. Managed admission and serving reservations
+are part of the remaining job lifecycle.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a

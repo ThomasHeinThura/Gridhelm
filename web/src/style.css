@@ -1311,3 +1311,5 @@ label > small {
 .dataset-fields button { justify-self: start; }
 .dataset-versions { padding: 0; list-style: none; overflow-wrap: anywhere; }
 .dataset-versions details > ul { display: grid; gap: .75rem; padding-left: 1.25rem; }
+
+.training-jobs { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }

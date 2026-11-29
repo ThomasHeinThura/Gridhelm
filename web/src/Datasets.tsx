@@ -1,10 +1,11 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { Button, TextField } from '@radix-ui/themes';
 import { action, useSnapshot } from './api';
+import { TrainingJobs } from './TrainingJobs';
 
 const splitNames = ['train', 'validation', 'test'] as const;
 const maxBytes = 8 * 2 ** 20;
-type Dataset = {
+export type Dataset = {
   id: string;
   name: string;
   site: string;
@@ -169,6 +170,10 @@ export function Datasets({
           ))}
         </ul>
       )}
+      <TrainingJobs
+        project={project}
+        datasets={versions.error ? undefined : versions.data}
+      />
     </section>
   );
 }

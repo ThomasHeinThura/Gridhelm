@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { login } from './login';
 
-test('project manager registers exact splits and viewer can download them', async ({
+test('project manager registers splits and queues training while a viewer can inspect both', async ({
   page,
 }) => {
   const project = process.env.GRIDHELM_PORTAL_DATASET_PROJECT;
@@ -24,7 +24,10 @@ test('project manager registers exact splits and viewer can download them', asyn
   const name = 'synthetic-' + Date.now();
   await datasets.getByLabel('Dataset name').fill(name);
   const training = Buffer.from(
-    '{"prompt":"Cafe\\u0301   one","response":"A"}\r\n',
+    '{"prompt":"Cafe\\u0301   one","response":"A"}\r\n' +
+      '{"prompt":"fourth","response":"D"}\n' +
+      '{"prompt":"fifth","response":"E"}\n' +
+      '{"prompt":"sixth","response":"F"}\n',
   );
   const validation = Buffer.from('{"prompt":"second","response":"B"}\n');
   const heldOut = Buffer.from('{"prompt":"third","response":"C"}');
@@ -68,16 +71,32 @@ test('project manager registers exact splits and viewer can download them', asyn
   expect(version.splits.train.sha256).toBe(
     createHash('sha256').update(training).digest('hex'),
   );
-  await expect(datasets.getByRole('status')).toContainText(
-    'Registered ' + name,
-  );
+  await expect(datasets.getByText('Registered ' + name + '.', { exact: true })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375);
 
+  const trainingJobs = page.getByRole('region', { name: 'Training jobs' });
+  await trainingJobs.getByLabel('CPU LoRA dataset version').selectOption(version.id);
+  const queued = page.waitForResponse(
+    (r) => r.url().endsWith('/training-jobs') && r.request().method() === 'POST',
+  );
+  await trainingJobs.getByRole('button', { name: 'Queue CPU LoRA job' }).press('Enter');
+  const queuedResponse = await queued;
+  expect(queuedResponse.status()).toBe(202);
+  const job = await queuedResponse.json();
+  expect(job).toMatchObject({ dataset_id: version.id, state: 'queued', train_sha256: version.splits.train.sha256 });
+  await page.reload();
+  await page.getByLabel('Project', { exact: true }).selectOption(project!);
+  await trainingJobs.getByText(name + ' · queued', { exact: true }).click();
+  await trainingJobs.getByRole('button', { name: 'Cancel queued job' }).press('Enter');
+  await expect(trainingJobs.getByText(name + ' · cancelled', { exact: true })).toBeVisible();
+
   await login(page, 'viewer@example.invalid', viewer!);
   await page.goto('/portal/?view=projects');
   await page.getByLabel('Project', { exact: true }).selectOption(project!);
+  await expect(trainingJobs.getByText(name + ' · cancelled', { exact: true })).toBeVisible();
+  await expect(trainingJobs.getByRole('button', { name: 'Queue CPU LoRA job' })).toHaveCount(0);
   await datasets.getByText(name, { exact: true }).click();
   await expect(
     datasets.getByText('Register dataset', { exact: true }),
@@ -89,7 +108,7 @@ test('project manager registers exact splits and viewer can download them', asyn
   expect(await readFile((await (await saved).path())!)).toEqual(training);
 
   const responses = await page.evaluate(
-    async ({ project, outside, id }) => {
+    async ({ project, outside, id, jobID }) => {
       const base = '/portal/api/v1/projects/';
       return Promise.all(
         [
@@ -101,10 +120,21 @@ test('project manager registers exact splits and viewer can download them', asyn
           fetch(base + outside + '/datasets'),
           fetch(base + outside + '/datasets/' + id),
           fetch(base + outside + '/datasets/' + id + '/splits/train'),
+          fetch(base + project + '/training-jobs', {
+            method: 'POST',
+            headers: { 'X-Gridhelm-Portal': '1', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ dataset_id: id, recipe: 'qwen3-0.6b-cpu-lora-v1', idempotency_key: 'viewer-denied' }),
+          }),
+          fetch(base + project + '/training-jobs/' + jobID, {
+            method: 'DELETE',
+            headers: { 'X-Gridhelm-Portal': '1' },
+          }),
+          fetch(base + outside + '/training-jobs'),
+          fetch(base + outside + '/training-jobs/' + jobID),
         ].map(async (r) => (await r).status),
       );
     },
-    { project: project!, outside: outside!, id: version.id },
+    { project: project!, outside: outside!, id: version.id, jobID: job.id },
   );
-  expect(responses).toEqual([403, 403, 403, 403]);
+  expect(responses).toEqual([403, 403, 403, 403, 403, 403, 403, 403]);
 });

@@ -63,6 +63,26 @@ gridhelm datasets split PROJECT VERSION_ID test > test.jsonl
 
 The development stack stores split bytes in its dedicated dataset volume. For a standalone local server, point `GRIDHELM_DATASET_DIR` at a private directory owned by the server user. Back up the Gridhelm database with that directory and restore both together.
 
+## Queue a CPU LoRA job
+
+In **Projects**, register a dataset version with four training rows and a
+training split up to 1 MiB. In **Training jobs**, choose that version and select
+**Queue CPU LoRA job**. Project managers can cancel queued jobs, and project
+viewers can read their status. Worker execution is pending.
+
+Use the same authenticated project listener as dataset registration.
+
+```sh
+gridhelm training submit PROJECT DATASET_ID --key REQUEST_KEY
+gridhelm training list PROJECT
+gridhelm training status PROJECT JOB_ID
+gridhelm training cancel PROJECT JOB_ID
+```
+
+Keep the request key when retrying a submission. Gridhelm returns the same job
+for the same input and returns HTTP 409 if that key already names a different
+training job.
+
 ## Run the complete MacBook test stack
 
 Use the native Linux/arm64 OrbStack daemon on an Apple Silicon MacBook. From the repository root run:

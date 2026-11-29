@@ -1,0 +1,138 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
+	"github.com/jackc/pgx/v5"
+)
+
+const CPUTrainingRecipe = "qwen3-0.6b-cpu-lora-v1"
+
+var ErrTrainingRequest = errors.New("training requires a valid dataset version, CPU LoRA recipe and idempotency key")
+var ErrTrainingDataset = errors.New("the CPU LoRA training split must contain four rows and fit in 1 MiB")
+
+type TrainingRequest struct {
+	DatasetID string `json:"dataset_id"`
+	Recipe    string `json:"recipe"`
+	Key       string `json:"idempotency_key"`
+}
+
+type TrainingJob struct {
+	ID           string    `json:"id"`
+	Project      string    `json:"project"`
+	DatasetID    string    `json:"dataset_id"`
+	Recipe       string    `json:"recipe"`
+	BaseRevision string    `json:"base_revision"`
+	TrainSHA256  string    `json:"train_sha256"`
+	State        string    `json:"state"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at"
+
+func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
+	var job TrainingJob
+	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
+		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt)
+	return job, err
+}
+
+func (s Store) QueueTraining(ctx context.Context, project string, actor Actor, req TrainingRequest) (TrainingJob, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := projectAccess(ctx, tx, project, actor, true); err != nil {
+		return TrainingJob{}, err
+	}
+	if !DownloadID.MatchString(req.DatasetID) || !downloadKey.MatchString(req.Key) || req.Recipe != CPUTrainingRecipe {
+		return TrainingJob{}, ErrTrainingRequest
+	}
+	digest := sha256.Sum256([]byte(req.DatasetID + "\x00" + req.Recipe))
+	d, err := readDataset(tx.QueryRow(ctx, "SELECT "+datasetFields+" FROM dataset_versions WHERE project=$1 AND id=$2", project, req.DatasetID))
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	split := d.Splits["train"]
+	if split.Rows != 4 || split.Bytes < 1 || split.Bytes > 1<<20 {
+		return TrainingJob{}, ErrTrainingDataset
+	}
+	job, err := scanTrainingJob(tx.QueryRow(ctx, `INSERT INTO training_jobs
+		(project,dataset_id,recipe,base_revision,train_sha256,idempotency_key,request_digest,issuer,creator)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(project,idempotency_key) DO NOTHING RETURNING `+trainingFields,
+		project, req.DatasetID, req.Recipe, vllm.Commit, split.SHA256, req.Key, digest[:], actor.Issuer, actor.Subject))
+	if errors.Is(err, pgx.ErrNoRows) {
+		var id string
+		var stored []byte
+		err := tx.QueryRow(ctx, "SELECT id::text,request_digest FROM training_jobs WHERE project=$1 AND idempotency_key=$2", project, req.Key).Scan(&id, &stored)
+		if err != nil {
+			return TrainingJob{}, err
+		}
+		if !bytes.Equal(stored, digest[:]) {
+			return TrainingJob{}, fmt.Errorf("%w: idempotency key already used for a different training job", ErrConflict)
+		}
+		return scanTrainingJob(tx.QueryRow(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 AND id=$2", project, id))
+	}
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	return job, tx.Commit(ctx)
+}
+
+func (s Store) TrainingJobs(ctx context.Context, project string, actor Actor) ([]TrainingJob, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if err := projectAccess(ctx, tx, project, actor, false); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 ORDER BY created_at DESC,id DESC LIMIT 100", project)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (TrainingJob, error) {
+		return scanTrainingJob(row)
+	})
+}
+
+func (s Store) TrainingJob(ctx context.Context, project string, actor Actor, id string) (TrainingJob, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := projectAccess(ctx, tx, project, actor, false); err != nil {
+		return TrainingJob{}, err
+	}
+	return scanTrainingJob(tx.QueryRow(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 AND id=$2", project, id))
+}
+
+func (s Store) CancelTraining(ctx context.Context, project string, actor Actor, id string) (TrainingJob, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	defer tx.Rollback(ctx)
+	if err := projectAccess(ctx, tx, project, actor, true); err != nil {
+		return TrainingJob{}, err
+	}
+	job, err := scanTrainingJob(tx.QueryRow(ctx, `UPDATE training_jobs SET state='cancelled',updated_at=clock_timestamp()
+		WHERE project=$1 AND id=$2 AND state='queued' RETURNING `+trainingFields, project, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return scanTrainingJob(tx.QueryRow(ctx, "SELECT "+trainingFields+" FROM training_jobs WHERE project=$1 AND id=$2 AND state='cancelled'", project, id))
+	}
+	if err != nil {
+		return TrainingJob{}, err
+	}
+	return job, tx.Commit(ctx)
+}
