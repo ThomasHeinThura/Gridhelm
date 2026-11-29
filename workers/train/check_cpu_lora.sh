@@ -17,6 +17,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Use the physical mount path on macOS.
 work=$(cd "$work" && pwd -P)
+PYTHONPATH="$runner" python3 -B -c 'from evaluation_report import GENERATION, POLICY, SCORER; print(SCORER, POLICY, GENERATION)'
 
 container() {
   local output=${1:---tmpfs=/output:ro,size=1m}
@@ -84,6 +85,15 @@ run "" --adapter /fixture/artifacts/adapter infer --prompt "$probe" \
 python3 -c 'import json, sys; assert json.load(sys.stdin)["completion"] == "GRID-17"' <"$work/infer.json"
 cat "$work/infer.json"
 wc -c "$adapter"/adapter_config.json "$adapter"/adapter_model.safetensors
+test_sha=$(digest "$runner/cpu_lora_holdout.jsonl")
+run "$artifact_mount" --adapter /fixture/artifacts/adapter evaluate \
+  --test /runner/cpu_lora_holdout.jsonl --test-sha256 "$test_sha" \
+  --config-sha256 "$config_sha" --weights-sha256 "$weights_sha" \
+  --report /output/evaluation.json >"$work/evaluation-summary.json"
+python3 -B "$runner/evaluation_report.py" --test "$runner/cpu_lora_holdout.jsonl" \
+  --test-sha256 "$test_sha" --report "$work/artifacts/evaluation.json" --require-pass >"$work/recomputed.json"
+cmp "$work/evaluation-summary.json" "$work/recomputed.json"
+cat "$work/recomputed.json"
 
 expect_failure() {
   local reason=$1

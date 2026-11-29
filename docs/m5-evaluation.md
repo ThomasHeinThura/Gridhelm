@@ -1,0 +1,39 @@
+# Held-out CPU LoRA evaluation
+
+The MacBook offline check compares the original pinned Qwen3-0.6B base with
+a verified adapter on the same two held-out rows. It uses greedy generation
+with at most 12 new tokens. The `exact-match-strip-v1` scorer removes leading
+and trailing whitespace and compares the remaining text exactly. The frozen
+threshold requires two candidate matches and at least one more match than
+the base. The runner measures elapsed time through prompt encoding,
+generation and decoding.
+
+The check prints the policy before training. Its held-out fixture has SHA-256
+`5a36b69f854c0689f23d029a1651c190b76cdd3cc79c8b7c17d4e2c73789d0ae`.
+The two prompts are absent from the four training rows. The runner saves
+per-row predictions and timing in a private JSON report. It identifies the
+pinned base, adapter files and held-out split. Summary counts, mean latency
+and the threshold decision can be recomputed without loading a model.
+
+```sh
+python3 workers/train/evaluation_report.py \
+  --test HELDOUT.jsonl --test-sha256 SHA256 --report RESULT.json --require-pass
+```
+
+The verifier checks the split, policy and saved summary. The command returns
+nonzero when the candidate is below the metric threshold. This local check
+evaluates the report. Linking the result to a managed run and requiring an
+attested result in registry and publication operations are still M5.7 work.
+
+Run the complete training, evaluation and restart check using
+[`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).
+
+## MacBook verification · 29 November 2026
+
+The pinned Linux arm64 trainer completed the offline check. The base scored
+0 of 2 and the adapter scored 2 of 2. Mean elapsed time per row was 1.88 s
+for the base and 1.38 s for the candidate on this fixture. The independent
+verifier reproduced both counts and timings and passed the threshold. The
+CLI and unit tests denied below-threshold results, changed policy, stale
+summaries and a wrong split digest. PostgreSQL-backed `make test lint build`
+and the existing training, cancellation and checkpoint checks passed.

@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -20,6 +21,7 @@ from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
 from cpu_lora_checkpoint import restore_checkpoint, write_checkpoint
+from evaluation_report import GENERATION, POLICY, SCORER, summarize, test_records
 
 SEED = 2026
 THREADS = 4
@@ -160,27 +162,64 @@ def train(tokenizer, model, args):
     }))
 
 
-@torch.inference_mode()
-def infer(tokenizer, base, args):
+def load_adapter(base, args):
     expected = dict(zip(ADAPTER_FILES, (args.config_sha256, args.weights_sha256), strict=True))
     if {name: checksum(args.adapter / name) for name in ADAPTER_FILES} != expected:
         raise ValueError("adapter file digest mismatch")
-    model = PeftModel.from_pretrained(base, args.adapter, local_files_only=True).eval()
-    tokens = torch.tensor([prompt_ids(tokenizer, args.prompt)])
-    if not args.prompt.strip() or tokens.numel() > TOKEN_LIMIT:
+    return PeftModel.from_pretrained(base, args.adapter, local_files_only=True).eval()
+
+
+@torch.inference_mode()
+def completion(tokenizer, model, prompt):
+    tokens = torch.tensor([prompt_ids(tokenizer, prompt)])
+    if not prompt.strip() or tokens.numel() > TOKEN_LIMIT:
         raise ValueError(f"inference prompt must fit the {TOKEN_LIMIT}-token limit")
     answer = model.generate(
         input_ids=tokens, attention_mask=torch.ones_like(tokens),
         use_model_defaults=False,
         generation_config=GenerationConfig(
-            max_new_tokens=12, do_sample=False,
-            eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.eos_token_id,
+            **GENERATION, eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.eos_token_id,
         ),
     )[0, tokens.shape[1]:]
-    text = tokenizer.decode(answer, skip_special_tokens=True).strip()
+    return tokenizer.decode(answer, skip_special_tokens=True).strip(), len(answer)
+
+
+def infer(tokenizer, base, args):
+    text, tokens = completion(tokenizer, load_adapter(base, args), args.prompt)
     if not text:
         raise RuntimeError("reloaded adapter generated no response")
-    print(json.dumps({"generated_tokens": len(answer), "completion": text}))
+    print(json.dumps({"generated_tokens": tokens, "completion": text}))
+
+
+def evaluate(tokenizer, base, args):
+    records = test_records(args.test, args.test_sha256)
+    rows = [{"row": i, "expected": row["response"].strip()} for i, row in enumerate(records, 1)]
+    for role in ("base", "candidate"):
+        model = base.eval() if role == "base" else load_adapter(base, args)
+        for record, row in zip(records, rows, strict=True):
+            started = time.perf_counter_ns()
+            row[role], _ = completion(tokenizer, model, record["prompt"])
+            row[role + "_latency_ns"] = time.perf_counter_ns() - started
+    report = {
+        "version": 1, "scorer": SCORER, "policy": POLICY, "generation": GENERATION,
+        "test_sha256": args.test_sha256, "recipe": RECIPE, "base_revision": BASE["revision"], "rows": rows,
+        "adapter": dict(zip(ADAPTER_FILES, (args.config_sha256, args.weights_sha256), strict=True)),
+        "summary": summarize(rows, records),
+    }
+    with tempfile.TemporaryDirectory(prefix=".evaluation-", dir=args.report.parent) as stage:
+        path = Path(stage) / "result.json"
+        with path.open("w", encoding="utf-8") as file:
+            json.dump(report, file, allow_nan=False)
+            file.write("\n")
+            file.flush()
+            os.fsync(file.fileno())
+        os.link(path, args.report)
+        directory = os.open(args.report.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    print(json.dumps(report["summary"]))
 
 
 def main():
@@ -197,8 +236,13 @@ def main():
     training.add_argument("--resume-sha256")
     inference = commands.add_parser("infer")
     inference.add_argument("--prompt", required=True)
-    inference.add_argument("--config-sha256", required=True)
-    inference.add_argument("--weights-sha256", required=True)
+    evaluation = commands.add_parser("evaluate")
+    evaluation.add_argument("--test", type=Path, required=True)
+    evaluation.add_argument("--test-sha256", required=True)
+    evaluation.add_argument("--report", type=Path, required=True)
+    for reader in (inference, evaluation):
+        reader.add_argument("--config-sha256", required=True)
+        reader.add_argument("--weights-sha256", required=True)
     args = parser.parse_args()
     if args.command == "train":
         if args.stop_after_step is not None:
@@ -219,7 +263,7 @@ def main():
     torch.use_deterministic_algorithms(True)
     try:
         tokenizer, model = base_model(args.base)
-        return {"train": train, "infer": infer}[args.command](tokenizer, model, args)
+        return {"train": train, "infer": infer, "evaluate": evaluate}[args.command](tokenizer, model, args)
     except (OSError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{error}\n")
 

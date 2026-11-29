@@ -379,6 +379,8 @@ The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
    Record separate training, validation and held-out test dataset identities, digests
    and split definitions. Compare candidate and baseline on the same held-out data,
    prompts and scoring version. Keep tuning decisions on the validation split.
+   The [MacBook offline evaluation](m5-evaluation.md) independently recomputes
+   the first recipe's exact-match score and checks its frozen threshold.
    [MLflow dataset tracking](https://mlflow.org/docs/latest/ml/dataset/)
 3. An operator promotes a passing candidate. Route publication still requires a
    compatible serving profile and the deployment acceptance checks. Keep the prior
