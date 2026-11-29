@@ -1,6 +1,6 @@
 # Pre-M1 design review and delivery plan
 
-**Current delivery is M5.** Local split fingerprinting is available. Catalog discovery is implemented. Durable worker downloads are next. Project-owned dataset registration follows catalog download and deployment, with an access-denial test. The pre-M1 decision below records the original sequence. [Current roadmap](../roadmap.md)
+**Current delivery is M5.** Catalog discovery, worker downloads, cache-only deployment and project-owned dataset registration are available on the MacBook profile. CPU LoRA feasibility is next. The pre-M1 decision below records the original sequence. [Current roadmap](../roadmap.md)
 
 **Decision:** Begin M1 on an isolated local stack. The first deliverable is a trustworthy inventory and placement preview. The last is a recoverable private vLLM deployment. LiteLLM publication and MLflow tracing follow in M2. The first Portal in M3 uses the same resources already exercised by the CLI. A hardware result requires a separately authorized run on the target profile.
 

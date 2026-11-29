@@ -5,7 +5,7 @@ portal and one CLI to download a model, deploy it with a compatible engine, publ
 through an AI gateway, correlate telemetry, train or fine-tune it, and watch the hardware
 underneath, from a single DGX Spark up to a multi-node, multi-GPU cluster.
 
-> **M5 is active.** Local dataset fingerprinting is available. Project-scoped registration, Unsloth training, evaluation and promotion are pending. M0 is complete. The MacBook passed the M1 vLLM CPU lifecycle and the M2 project-key, gateway and tracing tests. The redesigned portal supports placement, deploy, status, stop, gateway publication, project keys, metrics and CPU benchmarks. M4 adds on-demand loading and idle shutdown for the MacBook Docker CPU profile. [M1–M4 report](docs/m4-macbook-report.md). [MacBook report](docs/m1-m3-macbook-report.md). GB10 and shared-network qualification remain open. See the [M1–M10 roadmap](roadmap.md), [design](docs/design.md), [gateway decisions](docs/gateway-design.md), [pre-M1 review and delivery plan](docs/implementation-plan.md) and the editable
+> **M5 is active.** Local dataset registration is available, along with worker downloads and cache-only deployment. Training, evaluation and promotion are pending. M0 is complete. The MacBook passed the M1 vLLM CPU lifecycle and the M2 project-key, gateway and tracing tests. The redesigned portal supports placement, deploy, status, stop, gateway publication, project keys, metrics and CPU benchmarks. M4 adds on-demand loading and idle shutdown for the MacBook Docker CPU profile. [M1–M4 report](docs/m4-macbook-report.md). [MacBook report](docs/m1-m3-macbook-report.md). GB10 and shared-network qualification remain open. See the [M1–M10 roadmap](roadmap.md), [design](docs/design.md), [gateway decisions](docs/gateway-design.md), [pre-M1 review and delivery plan](docs/implementation-plan.md) and the editable
 > [Excalidraw architecture](docs/architecture.excalidraw).
 
 ## Development sequence
@@ -44,7 +44,22 @@ Supply three UTF-8 JSONL files with one nonempty JSON object per line. The comma
 make dataset-manifest TRAIN=data/train.jsonl VALIDATION=data/validation.jsonl TEST=data/test.jsonl
 ```
 
-This local step requires Python 3. Project registration and training are subsequent [M5 tasks](roadmap.md#m5--training-data-evaluation-and-promotion).
+This local step requires Python 3. Register the splits with a project before using them as managed training inputs.
+
+## Register a project dataset
+
+In **Projects & keys**, select a project and open **Datasets**. A project manager can register train, validation and test splits. Viewers can inspect and download the registered bytes. Each split accepts up to 8 MiB and 10,000 rows, with a 64 KiB line limit. Supply exactly two nonempty string fields per UTF-8 JSONL row, `prompt` and `response`. The server rejects prompts that match across splits after NFC normalization and whitespace folding. Prompts remain case-sensitive.
+
+The CLI uses the same OIDC project listener as key management. Supply your Gridhelm ID token in `GRIDHELM_OPERATOR_TOKEN`. Reuse a key for the same files if the response is lost. A new key creates a distinct immutable version.
+
+```sh
+gridhelm datasets register PROJECT NAME --key REQUEST_KEY --train train.jsonl --validation validation.jsonl --test test.jsonl
+gridhelm datasets list PROJECT
+gridhelm datasets status PROJECT VERSION_ID
+gridhelm datasets split PROJECT VERSION_ID test > test.jsonl
+```
+
+The development stack stores split bytes in its dedicated dataset volume. For a standalone local server, point `GRIDHELM_DATASET_DIR` at a private directory owned by the server user. Back up the Gridhelm database with that directory and restore both together.
 
 ## Run the complete MacBook test stack
 

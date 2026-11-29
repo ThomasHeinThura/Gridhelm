@@ -11,13 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	gatewayv1 "github.com/ThomasHeinThura/gridhelm/plugins/gateway/v1"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
 )
 
-func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys, issuer, audience string) (http.Handler, error) {
+type projectEndpoint func(http.ResponseWriter, *http.Request, store.Actor)
+
+func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys, issuer, audience string, artifacts *dataset.Artifacts) (http.Handler, error) {
 	u, err := url.Parse(issuer)
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) || audience == "" {
 		return nil, errors.New("configure an OIDC issuer and audience for project key management")
@@ -28,27 +31,35 @@ func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys,
 	}
 	verifier := provider.Verifier(&oidc.Config{ClientID: audience})
 	mux := http.NewServeMux()
-	handle := func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || bearer == "" {
-			http.Error(w, "operator token required", 401)
-			return
+	guard := func(next projectEndpoint) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !ok || bearer == "" {
+				http.Error(w, "operator token required", 401)
+				return
+			}
+			token, err := verifier.Verify(ctx, bearer)
+			if err != nil || token.Subject == "" || len(token.Audience) != 1 {
+				http.Error(w, "invalid operator token", 401)
+				return
+			}
+			actor := store.Actor{Issuer: token.Issuer, Subject: token.Subject}
+			project := r.PathValue("project")
+			if !store.DeploymentName.MatchString(project) {
+				http.NotFound(w, r)
+				return
+			}
+			next(w, r.WithContext(ctx), actor)
 		}
-		token, err := verifier.Verify(ctx, bearer)
-		if err != nil || token.Subject == "" || len(token.Audience) != 1 {
-			http.Error(w, "invalid operator token", 401)
-			return
-		}
-		actor := store.Actor{Issuer: token.Issuer, Subject: token.Subject}
+	}
+	handle := guard(func(w http.ResponseWriter, r *http.Request, actor store.Actor) {
+		ctx := r.Context()
 		project := r.PathValue("project")
-		if !store.DeploymentName.MatchString(project) {
-			http.NotFound(w, r)
-			return
-		}
 		var result any
+		var err error
 		switch r.Method {
 		case "POST":
 			if r.Header.Get("Content-Type") != "application/json" {
@@ -85,9 +96,10 @@ func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys,
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(result)
-	}
+	})
 	for _, p := range []string{"POST /v1/projects/{project}/keys", "GET /v1/projects/{project}/keys", "DELETE /v1/projects/{project}/keys/{name}"} {
 		mux.HandleFunc(p, handle)
 	}
+	datasetEndpoints(mux, db, guard, artifacts)
 	return mux, nil
 }

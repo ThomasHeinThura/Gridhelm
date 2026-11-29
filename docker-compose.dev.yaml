@@ -61,11 +61,14 @@ services:
       GRIDHELM_PROMETHEUS_URL: http://127.0.0.1:19095
       GRIDHELM_MLFLOW_URL: http://127.0.0.1:15050
       GRIDHELM_PORTAL_DIR: /portal
+      GRIDHELM_DATASET_DIR: /datasets/artifacts
       GRIDHELM_OIDC_ISSUER: http://127.0.0.1:18085/realms/gridhelm
       GRIDHELM_OIDC_AUDIENCE: gridhelm
       GRIDHELM_PORTAL_CLIENT_SECRET: ${GRIDHELM_PORTAL_CLIENT_SECRET}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
-    volumes: ["./build/portal:/portal:ro"]
+    volumes:
+      - ./build/portal:/portal:ro
+      - datasets:/datasets
     depends_on:
       postgres: {condition: service_healthy}
       identity: {condition: service_healthy}
@@ -159,3 +162,4 @@ volumes:
   tracking:
   model-cache:
   standby-cache:
+  datasets:

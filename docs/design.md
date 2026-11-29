@@ -327,7 +327,9 @@ A monotonically increasing desired generation fences delayed worker observations
 
 ### 7.3 Train, evaluate and promote
 
-M5 implementation began with a local JSONL manifest. Its version, split names, byte-level SHA-256 digests and record counts identify the inputs. Project ownership, permitted sites and immutable registration belong in the existing Gridhelm PostgreSQL database. The workflow below defines the remaining acceptance criteria.
+M5 implementation began with a local JSONL manifest. Its version, split names, byte-level SHA-256 digests and record counts identify the inputs. Dataset registration stores the project, immutable version ID, counts, digests, creator and permitted site (`local` for this profile) in Gridhelm's existing PostgreSQL database. Files live in a separate private directory. The server authorizes reads and writes through project membership and verifies split bytes on upload and download. The workflow below defines the remaining training and promotion criteria.
+
+A manager sends the request key and expected digests before the three JSONL splits. The server streams each split into private staging and rejects cross-split prompt overlap after Unicode NFC and whitespace folding. A short PostgreSQL transaction rechecks write access and claims the key. The server syncs and renames the complete staged directory before committing the row. Identical verified retries return the same version. After an ambiguous commit the server keeps published bytes. Startup clears interrupted staging under an exclusive filesystem lock and preserves published directories. Review unreferenced published directories against backup inventory during M10 recovery work.
 
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues

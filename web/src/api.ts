@@ -50,10 +50,17 @@ export async function action<T>(
   method: string,
   body?: unknown,
 ): Promise<T> {
+  const multipart = body instanceof FormData;
   const response = await fetch('/portal/api' + path, {
     method,
-    headers: { 'X-Gridhelm-Portal': '1', 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: multipart
+      ? { 'X-Gridhelm-Portal': '1' }
+      : { 'X-Gridhelm-Portal': '1', 'Content-Type': 'application/json' },
+    body: multipart
+      ? body
+      : body === undefined
+        ? undefined
+        : JSON.stringify(body),
     signal: AbortSignal.timeout(path.endsWith('/benchmarks') ? 85000 : 25000),
   });
   if (!response.ok)

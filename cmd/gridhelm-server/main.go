@@ -19,6 +19,7 @@ import (
 
 	"github.com/ThomasHeinThura/gridhelm/internal/api"
 	"github.com/ThomasHeinThura/gridhelm/internal/config"
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/internal/server"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	"github.com/ThomasHeinThura/gridhelm/plugins/gateway/litellm"
@@ -119,7 +120,18 @@ func run(ctx context.Context, path string) error {
 		if err != nil {
 			return err
 		}
-		projects, err := api.ProjectHandler(startup, db, gateway, os.Getenv("GRIDHELM_OIDC_ISSUER"), os.Getenv("GRIDHELM_OIDC_AUDIENCE"))
+		var artifacts *dataset.Artifacts
+		if dir := os.Getenv("GRIDHELM_DATASET_DIR"); dir != "" {
+			artifacts, err = dataset.Open(dir)
+			if err != nil {
+				return err
+			}
+			defer artifacts.Close()
+			if err := artifacts.ClearStaging(); err != nil {
+				return err
+			}
+		}
+		projects, err := api.ProjectHandler(startup, db, gateway, os.Getenv("GRIDHELM_OIDC_ISSUER"), os.Getenv("GRIDHELM_OIDC_AUDIENCE"), artifacts)
 		if err != nil {
 			return err
 		}

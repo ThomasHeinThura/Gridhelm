@@ -58,26 +58,7 @@ func keyCommand(args []string, out io.Writer) error {
 	default:
 		return errors.New(usage)
 	}
-	raw := os.Getenv("GRIDHELM_PROJECT_URL")
-	if raw == "" {
-		raw = "http://127.0.0.1:18090"
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
-		return errors.New("project URL must be HTTPS or loopback HTTP")
-	}
-	token := os.Getenv("GRIDHELM_OPERATOR_TOKEN")
-	if token == "" {
-		return errors.New("set GRIDHELM_OPERATOR_TOKEN to your operator token")
-	}
-	req, err := http.NewRequest(method, u.JoinPath(path).String(), bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := projectRequest(method, path, "application/json", bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -87,4 +68,29 @@ func keyCommand(args []string, out io.Writer) error {
 	}
 	_, err = io.Copy(out, resp.Body)
 	return err
+}
+
+func projectRequest(method, path, contentType string, body io.Reader) (*http.Response, error) {
+	raw := os.Getenv("GRIDHELM_PROJECT_URL")
+	if raw == "" {
+		raw = "http://127.0.0.1:18090"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) {
+		return nil, errors.New("project URL must be HTTPS or loopback HTTP")
+	}
+	token := os.Getenv("GRIDHELM_OPERATOR_TOKEN")
+	if token == "" {
+		return nil, errors.New("set GRIDHELM_OPERATOR_TOKEN to your operator token")
+	}
+	req, err := http.NewRequest(method, u.JoinPath(path).String(), body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	client := http.Client{Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return client.Do(req)
 }

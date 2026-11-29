@@ -3,6 +3,7 @@ import { MagicCard } from './magicui/Indicators';
 import { Button } from '@radix-ui/themes';
 import { PaperPlaneIcon } from '@radix-ui/react-icons';
 import { action, useSnapshot } from './api';
+import { Datasets } from './Datasets';
 type Project = { name: string; role: string; aliases: string[] };
 type KeyInfo = {
   name: string;
@@ -366,6 +367,7 @@ export function Workspace({
                     ?.endpoint?.replace(/\/$/, '')}
                 />
               </section>
+              <Datasets key={p.name} project={p} />
             </>
           )}
         </>

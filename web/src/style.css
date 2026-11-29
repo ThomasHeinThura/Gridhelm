@@ -1304,3 +1304,10 @@ label > small {
 .catalog-files span { white-space: nowrap; }
 .download-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
 .download-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; overflow-wrap: anywhere; }
+
+.dataset-fields { display: grid; gap: .75rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.dataset-fields label { display: grid; gap: .25rem; }
+.dataset-fields input[type="file"] { max-width: 100%; }
+.dataset-fields button { justify-self: start; }
+.dataset-versions { padding: 0; list-style: none; overflow-wrap: anywhere; }
+.dataset-versions details > ul { display: grid; gap: .75rem; padding-left: 1.25rem; }
