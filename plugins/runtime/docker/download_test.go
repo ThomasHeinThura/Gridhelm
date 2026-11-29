@@ -80,7 +80,7 @@ func TestCanceledTransferCanBeRetried(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("download did not stop")
 	}
-	blobs, err := modelBlobs()
+	blobs, err := ModelBlobs()
 	if err != nil {
 		t.Fatal(err)
 	}

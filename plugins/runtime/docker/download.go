@@ -24,18 +24,18 @@ var manifestData []byte
 const manifestPath = "models/manifests/registry.ollama.ai/library/qwen3/0.6b"
 const registry = "https://registry.ollama.ai/v2/library/qwen3/blobs/"
 
-type blob struct {
+type ModelBlob struct {
 	Digest string
 	Size   int64
 }
 
-func modelBlobs() ([]blob, error) {
+func ModelBlobs() ([]ModelBlob, error) {
 	if fmt.Sprintf("%x", sha256.Sum256(manifestData)) != Manifest {
 		return nil, errors.New("invalid embedded manifest")
 	}
 	var m struct {
-		Config blob
-		Layers []blob
+		Config ModelBlob
+		Layers []ModelBlob
 	}
 	if err := json.Unmarshal(manifestData, &m); err != nil {
 		return nil, err
@@ -43,8 +43,8 @@ func modelBlobs() ([]blob, error) {
 	return append(m.Layers, m.Config), nil
 }
 
-func (b blob) path() string { return "models/blobs/" + strings.Replace(b.Digest, ":", "-", 1) }
-func (b blob) verify(root *os.Root) error {
+func (b ModelBlob) path() string { return "models/blobs/" + strings.Replace(b.Digest, ":", "-", 1) }
+func (b ModelBlob) verify(root *os.Root) error {
 	return verifyFile(root, b.path(), b.Size, b.Digest)
 }
 func verifyFile(root *os.Root, path string, size int64, digest string) error {
@@ -100,7 +100,7 @@ func missingBytes(dir string) (int64, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	blobs, err := modelBlobs()
+	blobs, err := ModelBlobs()
 	if err != nil {
 		return 0, false, err
 	}
@@ -131,7 +131,7 @@ func installCache(ctx context.Context, dir, base string) error {
 	if err != nil {
 		return err
 	}
-	blobs, err := modelBlobs()
+	blobs, err := ModelBlobs()
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func clearPartials(dir string) error {
 		return err
 	}
 	defer root.Close()
-	blobs, err := modelBlobs()
+	blobs, err := ModelBlobs()
 	if err != nil {
 		return err
 	}

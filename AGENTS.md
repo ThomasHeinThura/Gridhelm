@@ -84,7 +84,7 @@ in that session. Connection details are given per session, never stored here.
 
 ## Current status
 
-- **M5 is active.** The local JSONL manifest command lives in `workers/train/`. Begin with catalog discovery. Dataset registration will use the existing Gridhelm database. Track trainer, evaluation, promotion and hardware gates in [the roadmap](roadmap.md).
+- **M5 is active.** The local JSONL manifest command lives in `workers/train/`. Catalog discovery is available. Next, implement worker downloads. Dataset registration will use the existing Gridhelm database. Track trainer, evaluation, promotion and hardware gates in [the roadmap](roadmap.md).
 
 - **M0 — Skeleton is done** (design §13). All three binaries build for Linux
   arm64 and amd64. The local Compose agent registers with its first heartbeat,

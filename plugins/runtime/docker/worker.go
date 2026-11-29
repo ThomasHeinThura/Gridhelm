@@ -162,7 +162,7 @@ func verifyCache() error {
 	if !present {
 		return errors.New("model manifest missing")
 	}
-	blobs, err := modelBlobs()
+	blobs, err := ModelBlobs()
 	if err != nil {
 		return err
 	}

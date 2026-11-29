@@ -10,7 +10,7 @@ underneath, from a single DGX Spark up to a multi-node, multi-GPU cluster.
 
 ## Development sequence
 
-The [M1–M10 plan](tasks/plan.md) starts with the verified MacBook checkpoint. M5 starts with curated and public Hugging Face catalog discovery, then worker downloads, project datasets and real CPU LoRA. Use the [execution checklist](tasks/todo.md) to resume work. The first release target is one active controller at one site.
+The [M1–M10 plan](tasks/plan.md) starts with the verified MacBook checkpoint. Open **Catalog** to browse the two pinned local profiles or search public Hugging Face models. Inspect immutable revisions, licenses, file sizes and matching profiles. Curated discovery works during a Hub outage. Worker downloads, project datasets and CPU LoRA follow. Use the [execution checklist](tasks/todo.md) to resume work. The first release target is one active controller at one site.
 
 ## Fingerprint a local training dataset
 

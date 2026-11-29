@@ -1,7 +1,7 @@
 
 # Gridhelm product roadmap
 
-**Active milestone · M5 (29 November 2026).** Work has begun on training data, evaluation and promotion. The first local tool fingerprints the three dataset splits. Project registration, trainer execution, evaluation and promotion remain open.
+**Active milestone · M5 (29 November 2026).** Work has begun on training data, evaluation and promotion. The local manifest tool fingerprints the three dataset splits. The portal lists curated profiles offline and searches public Hub models with pinned revisions and file details. Project registration, trainer execution, evaluation and promotion remain open.
 
 **Qualified profiles.** M1 and M2 passed on the MacBook for the Docker CPU and single-gateway profiles. M3 delivers the local control center for the tested MacBook profile. M4 on-demand loading, idle shutdown and the redesigned portal passed MacBook qualification. M1 hardware acceptance remains open for GB10. A signed-off CPU result applies only to the image, model, host type and settings tested.
 

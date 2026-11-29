@@ -1291,3 +1291,14 @@ label > small {
     );
   }
 }
+
+.catalog-toolbar, .catalog-card h2 { display: flex; align-items: center; gap: .75rem; }
+.catalog-toolbar { flex-wrap: wrap; margin-bottom: 1.5rem; }
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; margin-bottom: 1rem; align-items: start; }
+.catalog-card { min-width: 0; padding: 1.25rem; background: white; border: 1px solid var(--border, #dde2ea); border-radius: .75rem; overflow-wrap: anywhere; }
+.catalog-card h2 { margin: .5rem 0 1rem; font-size: 1.15rem; }
+.catalog-card h2 svg { flex-shrink: 0; color: var(--accent); }
+.catalog-detail { display: grid; gap: .5rem; margin-top: 1rem; }
+.catalog-files { padding: 0; list-style: none; }
+.catalog-files li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-top: 1px solid #dde2ea; }
+.catalog-files span { white-space: nowrap; }

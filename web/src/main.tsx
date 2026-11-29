@@ -19,6 +19,7 @@ import '@radix-ui/themes/styles.css';
 import './style.css';
 import { CapacityGauge, MagicCard, Wordmark } from './magicui/Indicators';
 import { useSnapshot } from './api';
+import { Catalog } from './Catalog';
 import { Workspace } from './Workspace';
 import { Operations } from './Operations';
 
@@ -275,7 +276,7 @@ function Detail({
   );
 }
 
-type View = 'fleet' | 'projects' | 'playground' | 'integrations' | 'api';
+type View = 'catalog' | 'fleet' | 'projects' | 'playground' | 'integrations' | 'api';
 const views: { id: View; label: string; title: string; description: string }[] =
   [
     {
@@ -284,6 +285,7 @@ const views: { id: View; label: string; title: string; description: string }[] =
       title: 'Node inventory',
       description: 'Inspect capacity, place models and follow each deployment.',
     },
+    { id: 'catalog', label: 'Catalog', title: 'Model catalog', description: 'Browse model revisions and qualified serving profiles.' },
     {
       id: 'projects',
       label: 'Projects & keys',
@@ -310,6 +312,7 @@ const views: { id: View; label: string; title: string; description: string }[] =
     },
   ];
 const icons = {
+  catalog: CubeIcon,
   fleet: DashboardIcon,
   projects: LockClosedIcon,
   playground: ChatBubbleIcon,
@@ -660,7 +663,7 @@ function App() {
                 )}
               </div>
             </>
-          ) : (
+          ) : view === 'catalog' ? <Catalog/> : (
             <Workspace
               key={view}
               operator={session.data.role === 'operator'}

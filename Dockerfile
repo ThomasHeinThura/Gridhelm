@@ -19,6 +19,7 @@ COPY agent.yaml ./
 ENTRYPOINT ["/usr/local/bin/gridhelm-agent"]
 
 FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 WORKDIR /etc/gridhelm
 COPY --from=build /out/ /usr/local/bin/
 COPY server.yaml agent.yaml ./

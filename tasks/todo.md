@@ -17,9 +17,9 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Begin M5 after the checkpoint branch SHA is verified. The first deliverable is catalog discovery.
+Checkpoint ef8e654 was verified on origin. Next deliverable: durable worker downloads (M5.2).
 
-- [ ] M5.1 · Browse curated and public Hub models, including offline curated fallback.
+- [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [ ] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
 - [ ] M5.3 · Deploy from cache without upstream access and stream a response.
 - [ ] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
@@ -43,3 +43,7 @@ Keep GB10 calibration, physical multi-node GPU, Unsloth GPU, distributed GPU tra
 The staged export passed PostgreSQL-backed Go testing on disposable schemas (40 Go tests passed, four opt-in pilot tests skipped), the Python manifest test, vet, formatting checks and Linux arm64/amd64 builds. The portal production build passed. Its JavaScript and CSS matched the served bundles byte for byte. Chrome passed all 16 checks across two fixtures: 14 serving, inventory and design tests and two idle-worker role and lifecycle tests. The disposable worker container and cache were removed after its deployment reached stopped.
 
 The skipped Go pilot tests cover dedicated gateway, project-key, enrollment and M4 on-demand qualifications. Earlier hardware and pilot evidence retains its original scope. Use `git ls-remote --heads origin checkpoint/m5-macbook-baseline` to resolve the published checkpoint.
+
+## Catalog discovery verification
+
+MacBook Compose, feature branch based on ef8e654. PostgreSQL-backed `make test lint build portal` passed. Chrome passed all 11 cases in `tests/catalog.spec.ts` and `tests/design.spec.ts`. A signed-in viewer inspected the curated pinned manifest at 375 and 1440 pixels and exercised real Hub search, next/previous pages and a pinned file list. The browser regression simulated a Hub outage and recovered via the curated source. The catalog exposes discovery only at this checkpoint.
