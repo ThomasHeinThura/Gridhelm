@@ -331,6 +331,13 @@ M5 implementation began with a local JSONL manifest. Its version, split names, b
 
 A manager sends the request key and expected digests before the three JSONL splits. The server streams each split into private staging and rejects cross-split prompt overlap after Unicode NFC and whitespace folding. A short PostgreSQL transaction rechecks write access and claims the key. The server syncs and renames the complete staged directory before committing the row. Identical verified retries return the same version. After an ambiguous commit the server keeps published bytes. Startup clears interrupted staging under an exclusive filesystem lock and preserves published directories. Review unreferenced published directories against backup inventory during M10 recovery work.
 
+The MacBook CPU LoRA feasibility profile uses a separately provisioned Linux arm64
+trainer with Transformers and PEFT. The profile verifies the pinned Qwen3-0.6B
+model and dataset digest, masks prompt tokens during training, and reloads the
+adapter in a fresh process. The isolated pilot enforces 6 GiB of memory and four
+CPUs. Managed admission and serving reservations are part of the job lifecycle.
+The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

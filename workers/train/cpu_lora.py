@@ -1,0 +1,171 @@
+"""Run the bounded Qwen3 CPU LoRA feasibility recipe offline."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
+import torch
+from peft import LoraConfig, PeftModel, TaskType, get_peft_model
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
+
+SEED = 2026
+THREADS = 4
+TOKEN_LIMIT = 128
+EXAMPLES = 4
+EPOCHS = 3
+BASE = json.loads(Path(__file__).with_name("qwen3-0.6b-cpu-pins.json").read_text())
+ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
+
+
+def checksum(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def base_model(base):
+    expected = BASE["files"]
+    if sorted(path.name for path in base.iterdir()) != sorted(expected):
+        raise ValueError("pinned Qwen3 model file inventory mismatch")
+    actual = {name: checksum(base / name) for name in expected}
+    if actual != expected:
+        raise ValueError("pinned Qwen3 model file digest mismatch")
+    tokenizer = AutoTokenizer.from_pretrained(base, trust_remote_code=False, local_files_only=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        base, dtype=torch.float32, use_safetensors=True,
+        trust_remote_code=False, local_files_only=True, attn_implementation="eager",
+    ).to("cpu")
+    return tokenizer, model
+
+
+def prompt_ids(tokenizer, prompt):
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": prompt}], tokenize=True,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+
+
+def training_examples(tokenizer, path, expected_digest):
+    with path.open("rb") as handle:
+        data = handle.read(1_048_577)
+    if len(data) > 1_048_576 or hashlib.sha256(data).hexdigest() != expected_digest:
+        raise ValueError("training fixture exceeds its limit or has a digest mismatch")
+    examples = []
+    for row, line in enumerate(data.splitlines(), start=1):
+        if row > EXAMPLES:
+            raise ValueError(f"expected {EXAMPLES} training records")
+        record = json.loads(line.decode("utf-8"))
+        if (
+            not isinstance(record, dict)
+            or set(record) != {"prompt", "response"}
+            or not all(isinstance(text, str) and text.strip() for text in record.values())
+        ):
+            raise ValueError(f"training row {row} requires a prompt and response")
+        prefix = prompt_ids(tokenizer, record["prompt"])
+        answer = tokenizer.encode(record["response"], add_special_tokens=False) + [tokenizer.eos_token_id]
+        tokens = prefix + answer
+        if len(tokens) > TOKEN_LIMIT or len(answer) < 2:
+            raise ValueError(f"training row {row} must fit the {TOKEN_LIMIT}-token limit")
+        examples.append((
+            torch.tensor([tokens]),
+            torch.tensor([[-100] * len(prefix) + answer]),
+        ))
+    if len(examples) != EXAMPLES:
+        raise ValueError(f"expected {EXAMPLES} training records")
+    return examples
+
+
+def train(tokenizer, model, args):
+    examples = training_examples(tokenizer, args.train, args.train_sha256)
+    model = get_peft_model(model, LoraConfig(
+        task_type=TaskType.CAUSAL_LM, r=4, lora_alpha=8, target_modules=["q_proj", "v_proj"],
+    ))
+    model.train()
+    weights = {name: param for name, param in model.named_parameters() if param.requires_grad}
+    snapshots = {name: param.detach().clone() for name, param in weights.items()}
+    optimizer = torch.optim.AdamW(weights.values(), lr=0.001)
+    losses = []
+    for ids, labels in examples * EPOCHS:
+        optimizer.zero_grad(set_to_none=True)
+        loss = model(input_ids=ids, labels=labels, use_cache=False).loss
+        if not math.isfinite(loss.item()):
+            raise RuntimeError("non-finite training loss")
+        loss.backward()
+        optimizer.step()
+        losses.append(loss.item())
+    changed = sum(not torch.equal(snapshots[name], param) for name, param in weights.items())
+    if not changed or not all(torch.isfinite(param).all().item() for param in weights.values()):
+        raise RuntimeError("adapter weights did not change or are non-finite")
+    with tempfile.TemporaryDirectory(prefix=".cpu-lora-", dir=args.adapter.parent) as stage:
+        model.save_pretrained(stage, safe_serialization=True, save_embedding_layers=False)
+        os.rename(stage, args.adapter)
+    print(json.dumps({
+        "recipe": "qwen3-0.6b-cpu-lora-v1", "base_revision": BASE["revision"],
+        "seed": SEED, "train_sha256": args.train_sha256,
+        "steps": len(losses), "loss": losses, "changed_tensors": changed,
+        "trainable_parameters": sum(p.numel() for p in weights.values()),
+        "adapter": {name: checksum(args.adapter / name) for name in ADAPTER_FILES},
+    }))
+
+
+@torch.inference_mode()
+def infer(tokenizer, base, args):
+    expected = dict(zip(ADAPTER_FILES, (args.config_sha256, args.weights_sha256), strict=True))
+    if {name: checksum(args.adapter / name) for name in ADAPTER_FILES} != expected:
+        raise ValueError("adapter file digest mismatch")
+    model = PeftModel.from_pretrained(base, args.adapter, local_files_only=True).eval()
+    tokens = torch.tensor([prompt_ids(tokenizer, args.prompt)])
+    if not args.prompt.strip() or tokens.numel() > TOKEN_LIMIT:
+        raise ValueError(f"inference prompt must fit the {TOKEN_LIMIT}-token limit")
+    answer = model.generate(
+        input_ids=tokens, attention_mask=torch.ones_like(tokens),
+        use_model_defaults=False,
+        generation_config=GenerationConfig(
+            max_new_tokens=12, do_sample=False,
+            eos_token_id=tokenizer.eos_token_id, pad_token_id=tokenizer.eos_token_id,
+        ),
+    )[0, tokens.shape[1]:]
+    text = tokenizer.decode(answer, skip_special_tokens=True).strip()
+    if not text:
+        raise RuntimeError("reloaded adapter generated no response")
+    print(json.dumps({"generated_tokens": len(answer), "completion": text}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", type=Path, required=True)
+    parser.add_argument("--adapter", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    training = commands.add_parser("train")
+    training.add_argument("--train", type=Path, required=True)
+    training.add_argument("--train-sha256", required=True)
+    inference = commands.add_parser("infer")
+    inference.add_argument("--prompt", required=True)
+    inference.add_argument("--config-sha256", required=True)
+    inference.add_argument("--weights-sha256", required=True)
+    args = parser.parse_args()
+    if args.command == "train":
+        if args.adapter.exists():
+            parser.error("adapter output already exists")
+        if shutil.disk_usage(args.adapter.parent).free < (64 << 20):
+            parser.error("adapter output requires 64 MiB free")
+    torch.manual_seed(SEED)
+    torch.set_num_threads(THREADS)
+    torch.use_deterministic_algorithms(True)
+    try:
+        tokenizer, model = base_model(args.base)
+        {"train": train, "infer": infer}[args.command](tokenizer, model, args)
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

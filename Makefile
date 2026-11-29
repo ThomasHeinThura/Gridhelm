@@ -79,3 +79,8 @@ dev-up: dev-env portal
 
 dev-down:
 	$(DEV_COMPOSE) down
+
+.PHONY: test-cpu-lora
+export LORA_IMAGE LORA_BASE
+test-cpu-lora:
+	@bash workers/train/check_cpu_lora.sh "$$LORA_IMAGE" "$$LORA_BASE"
