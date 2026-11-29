@@ -55,6 +55,7 @@ message WorkerSample {
   string proxy_endpoint = 13;
   bool supports_downloads = 14;
   DownloadObservation download = 15;
+  optional bool cache_complete = 16;
 }
 message DesiredContainer {
   string id = 1;
@@ -71,6 +72,7 @@ message DesiredContainer {
   int64 generation = 12;
   string activation_key = 13;
   DesiredDownload download = 14;
+  bool cache_only = 15;
 }
 
 message DownloadObservation {

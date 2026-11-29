@@ -41,11 +41,12 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 		if err == nil {
 			report.AvailableMemory = total - used
 			report.AvailableDisk = disk
-			need, cacheErr := w.CacheRequirement()
+			need, complete, cacheErr := w.CacheRequirement()
 			if cacheErr != nil {
 				report.ProfileRevision = ""
 			}
 			report.DownloadBytes = need
+			report.CacheComplete = &complete
 			call, cancel := context.WithTimeout(ctx, 5*time.Second)
 			desired, e := client.Sync(call, report)
 			cancel()

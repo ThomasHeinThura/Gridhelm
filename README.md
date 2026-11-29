@@ -25,6 +25,17 @@ gridhelm downloads status DOWNLOAD_ID
 gridhelm downloads cancel DOWNLOAD_ID
 ```
 
+## Deploy from verified cache
+
+From a successful entry in **Worker downloads**, select **Deploy from cache**. The placement form uses that worker and the pinned profile. Preview the placement to see capacity or cache exclusions, then deploy. A cache-only deployment verifies the files on the worker before starting the engine.
+
+```sh
+gridhelm preview MODEL --node WORKER --profile PROFILE --download DOWNLOAD_ID
+gridhelm deploy MODEL --node WORKER --profile PROFILE --download DOWNLOAD_ID
+```
+
+Set `--memory-mib 6144` for the vLLM CPU profile. The existing placement flow without `--download` can populate an empty cache.
+
 ## Fingerprint a local training dataset
 
 Supply three UTF-8 JSONL files with one nonempty JSON object per line. The command reads each file and prints a versioned manifest with its SHA-256 and row count. It rejects empty, malformed or byte-identical splits. Check example-level overlap separately before using the held-out set for evaluation.

@@ -223,6 +223,20 @@ function Downloads({
                     Cancel download
                   </Button>
                 )}
+              {operator && d.state === 'succeeded' && (
+                <Button asChild variant="surface">
+                  <a
+                    href={
+                      '/portal/?download=' +
+                      encodeURIComponent(d.id) +
+                      '#' +
+                      encodeURIComponent(d.node)
+                    }
+                  >
+                    Deploy from cache
+                  </a>
+                </Button>
+              )}
             </li>
           ))}
         </ul>

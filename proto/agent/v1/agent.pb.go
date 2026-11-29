@@ -281,6 +281,7 @@ type WorkerSample struct {
 	ProxyEndpoint      string                 `protobuf:"bytes,13,opt,name=proxy_endpoint,json=proxyEndpoint,proto3" json:"proxy_endpoint,omitempty"`
 	SupportsDownloads  bool                   `protobuf:"varint,14,opt,name=supports_downloads,json=supportsDownloads,proto3" json:"supports_downloads,omitempty"`
 	Download           *DownloadObservation   `protobuf:"bytes,15,opt,name=download,proto3" json:"download,omitempty"`
+	CacheComplete      *bool                  `protobuf:"varint,16,opt,name=cache_complete,json=cacheComplete,proto3,oneof" json:"cache_complete,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -420,6 +421,13 @@ func (x *WorkerSample) GetDownload() *DownloadObservation {
 	return nil
 }
 
+func (x *WorkerSample) GetCacheComplete() bool {
+	if x != nil && x.CacheComplete != nil {
+		return *x.CacheComplete
+	}
+	return false
+}
+
 type DesiredContainer struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -436,6 +444,7 @@ type DesiredContainer struct {
 	Generation      int64                  `protobuf:"varint,12,opt,name=generation,proto3" json:"generation,omitempty"`
 	ActivationKey   string                 `protobuf:"bytes,13,opt,name=activation_key,json=activationKey,proto3" json:"activation_key,omitempty"`
 	Download        *DesiredDownload       `protobuf:"bytes,14,opt,name=download,proto3" json:"download,omitempty"`
+	CacheOnly       bool                   `protobuf:"varint,15,opt,name=cache_only,json=cacheOnly,proto3" json:"cache_only,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -566,6 +575,13 @@ func (x *DesiredContainer) GetDownload() *DesiredDownload {
 		return x.Download
 	}
 	return nil
+}
+
+func (x *DesiredContainer) GetCacheOnly() bool {
+	if x != nil {
+		return x.CacheOnly
+	}
+	return false
 }
 
 type DownloadObservation struct {
@@ -882,7 +898,7 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x13_memory_total_bytes\"\x0e\n" +
 	"\fHeartbeatAck\"\"\n" +
 	"\x0eExternalModels\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xbc\x04\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xfb\x04\n" +
 	"\fWorkerSample\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12)\n" +
 	"\x10available_memory\x18\x02 \x01(\x03R\x0favailableMemory\x12%\n" +
@@ -901,7 +917,9 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x13activation_endpoint\x18\f \x01(\tR\x12activationEndpoint\x12%\n" +
 	"\x0eproxy_endpoint\x18\r \x01(\tR\rproxyEndpoint\x12-\n" +
 	"\x12supports_downloads\x18\x0e \x01(\bR\x11supportsDownloads\x12B\n" +
-	"\bdownload\x18\x0f \x01(\v2&.gridhelm.agent.v1.DownloadObservationR\bdownload\"\xd9\x03\n" +
+	"\bdownload\x18\x0f \x01(\v2&.gridhelm.agent.v1.DownloadObservationR\bdownload\x12*\n" +
+	"\x0ecache_complete\x18\x10 \x01(\bH\x00R\rcacheComplete\x88\x01\x01B\x11\n" +
+	"\x0f_cache_complete\"\xf8\x03\n" +
 	"\x10DesiredContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04stop\x18\x02 \x01(\bR\x04stop\x12!\n" +
@@ -921,7 +939,9 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"generation\x18\f \x01(\x03R\n" +
 	"generation\x12%\n" +
 	"\x0eactivation_key\x18\r \x01(\tR\ractivationKey\x12>\n" +
-	"\bdownload\x18\x0e \x01(\v2\".gridhelm.agent.v1.DesiredDownloadR\bdownload\"z\n" +
+	"\bdownload\x18\x0e \x01(\v2\".gridhelm.agent.v1.DesiredDownloadR\bdownload\x12\x1d\n" +
+	"\n" +
+	"cache_only\x18\x0f \x01(\bR\tcacheOnly\"z\n" +
 	"\x13DownloadObservation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
@@ -1004,6 +1024,7 @@ func file_proto_agent_v1_agent_proto_init() {
 		return
 	}
 	file_proto_agent_v1_agent_proto_msgTypes[1].OneofWrappers = []any{}
+	file_proto_agent_v1_agent_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -123,13 +123,28 @@ function Detail({
   now,
   refresh,
   role,
+  downloadID,
 }: {
   node: FleetNode;
   now: number;
   refresh: number;
   role: string;
+  downloadID: string;
 }) {
-  const [placing, setPlacing] = useState(false);
+  const [placing, setPlacing] = useState(!!downloadID);
+  const download = useSnapshot<{
+    id: string;
+    node: string;
+    profile: string;
+    state: string;
+  }>(
+    downloadID ? '/v1/downloads/' + encodeURIComponent(downloadID) : '',
+    refresh,
+  );
+  const cached =
+    download.data?.node === node.name && download.data.state === 'succeeded'
+      ? download.data
+      : undefined;
   const base = '/v1/nodes/' + encodeURIComponent(node.name);
   const [change, changed] = useState(0);
   const [track, setTrack] = useState(
@@ -159,12 +174,7 @@ function Detail({
           <Button
             id="placement-trigger"
             aria-expanded={placing}
-            onClick={() => {
-              setPlacing(true);
-              requestAnimationFrame(() =>
-                document.getElementById('deployment-name')?.focus(),
-              );
-            }}
+            onClick={() => setPlacing(true)}
           >
             <PlusIcon />
             {role === 'operator' ? 'New deployment' : 'Preview deployment'}
@@ -235,8 +245,10 @@ function Detail({
         )}
       </section>
       <Operations
-        placing={placing}
+        key={cached?.id ?? ''}
+        placing={placing && (!downloadID || !!cached)}
         closePlacement={() => setPlacing(false)}
+        download={cached}
         node={node.name}
         role={role}
         track={track}
@@ -244,6 +256,15 @@ function Detail({
         refresh={refresh + change}
         onChange={() => changed((v) => v + 1)}
       />
+      {placing && downloadID && !cached && (
+        <p role={download.error || download.data ? 'alert' : 'status'}>
+          {download.error
+            ? 'Download lookup failed (' + download.error + ').'
+            : download.data
+              ? 'This worker has no verified cache for the selected download.'
+              : 'Loading verified download…'}
+        </p>
+      )}
       <section className="card workloads" aria-label="Gateway routes">
         <header>
           <h3>Gateway routes</h3>
@@ -335,6 +356,7 @@ function App() {
   );
   const [selection, setSelection] = useState(selectedName);
   const [view, setView] = useState(currentView);
+  const downloadID = new URLSearchParams(location.search).get('download') ?? '';
   const [query, setQuery] = useState('');
   const [now, setNow] = useState(Date.now);
   const [logoutError, setLogoutError] = useState('');
@@ -369,6 +391,7 @@ function App() {
   }, [active.title, session.data?.role]);
   function navigate(next: View) {
     const url = new URL(location.href);
+    url.searchParams.delete('download');
     if (next === 'fleet') url.searchParams.delete('view');
     else url.searchParams.set('view', next);
     history.pushState(null, '', url);
@@ -639,11 +662,12 @@ function App() {
                 </section>
                 {selected ? (
                   <Detail
-                    key={selected.name}
+                    key={selected.name + '/' + downloadID}
                     node={selected}
                     now={now}
                     refresh={refresh}
                     role={session.data.role}
+                    downloadID={downloadID}
                   />
                 ) : (
                   <div className="empty">

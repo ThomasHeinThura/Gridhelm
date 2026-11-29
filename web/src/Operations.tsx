@@ -11,6 +11,7 @@ export interface Spec {
   idle_seconds?: number;
   queue_limit?: number;
   startup_seconds?: number;
+  download_id?: string;
 }
 interface Deployment extends Spec {
   id?: string;
@@ -237,6 +238,7 @@ export function Operations({
   watch,
   refresh,
   onChange,
+  download,
 }: {
   node: string;
   role: string;
@@ -246,12 +248,15 @@ export function Operations({
   watch: (name: string) => void;
   refresh: number;
   onChange: () => void;
+  download?: { id: string; profile: string };
 }) {
   const profiles = useSnapshot<Profile[]>('/v1/profiles', refresh);
   const [name, setName] = useState(''),
-    [profile, setProfile] = useState('qwen3-0.6b-vllm-cpu'),
-    [memory, setMemory] = useState('6144'),
-    [disk, setDisk] = useState('256'),
+    [profile, setProfile] = useState(
+      download?.profile ?? 'qwen3-0.6b-vllm-cpu',
+    ),
+    [memory, setMemory] = useState<string>(),
+    [disk, setDisk] = useState<string>(),
     [mode, setMode] = useState<'always' | 'on-demand'>('always'),
     [idleSeconds, setIdleSeconds] = useState('300'),
     [queueLimit, setQueueLimit] = useState('8'),
@@ -259,12 +264,16 @@ export function Operations({
   const [preview, setPreview] = useState<Deployment>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const limits = profiles.data?.find((p) => p.name === profile);
+  const memoryInput = memory ?? String(limits?.memory_mib ?? 6144);
+  const diskInput = disk ?? String(limits?.disk_mib ?? 256);
   const spec: Spec = {
     name,
     node,
     profile,
-    memory_bytes: Number(memory) * mib,
-    disk_bytes: Number(disk) * mib,
+    memory_bytes: Number(memoryInput) * mib,
+    disk_bytes: Number(diskInput) * mib,
+    ...(download && { download_id: download.id }),
     ...(mode === 'on-demand'
       ? {
           mode,
@@ -285,8 +294,8 @@ export function Operations({
   }, [
     name,
     profile,
-    memory,
-    disk,
+    memoryInput,
+    diskInput,
     mode,
     idleSeconds,
     queueLimit,
@@ -331,6 +340,9 @@ export function Operations({
               Close
             </button>
           </header>
+          {download && (
+            <p>Cache-only deployment from a verified worker download.</p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -342,6 +354,7 @@ export function Operations({
                 Deployment name
                 <input
                   required
+                  autoFocus
                   id="deployment-name"
                   maxLength={63}
                   aria-label="Deployment name"
@@ -361,6 +374,7 @@ export function Operations({
                 <select
                   aria-label="Engine profile"
                   value={profile}
+                  disabled={!!download}
                   onChange={(e) => {
                     const p = profiles.data?.find(
                       (p) => p.name === e.target.value,
@@ -386,7 +400,7 @@ export function Operations({
                   required
                   min="1"
                   max="8589934591"
-                  value={memory}
+                  value={memoryInput}
                   onChange={(e) => setMemory(e.target.value)}
                 />
               </label>
@@ -397,7 +411,7 @@ export function Operations({
                   required
                   min="1"
                   max="8589934591"
-                  value={disk}
+                  value={diskInput}
                   onChange={(e) => setDisk(e.target.value)}
                 />
               </label>

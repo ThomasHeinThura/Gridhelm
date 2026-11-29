@@ -136,6 +136,7 @@ func deploymentCommand(args []string, out io.Writer) error {
 		flags.IntVar(&spec.StartupSeconds, "startup-seconds", 0, "cold-start deadline (default 300)")
 		flags.StringVar(&spec.Node, "node", "", "worker name")
 		flags.StringVar(&spec.Profile, "profile", docker.Profile, "qualified model profile")
+		flags.StringVar(&spec.DownloadID, "download", "", "verified download ID for cache-only placement")
 		flags.Int64Var(&mem, "memory-mib", docker.MemoryMin/docker.MiB, "reserved and limited container memory in MiB")
 		flags.Int64Var(&disk, "disk-mib", docker.DiskMin/docker.MiB, "required free cache space in MiB")
 	}

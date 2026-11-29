@@ -59,11 +59,9 @@ test('operator cancels a worker download and viewer can only read it', async ({
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await login(page, 'operator@example.invalid', operator!);
   await page.goto('/portal/?view=catalog');
-  const model = page
-    .locator('.catalog-card')
-    .filter({
-      has: page.getByRole('heading', { name: 'qwen3:0.6b', exact: true }),
-    });
+  const model = page.locator('.catalog-card').filter({
+    has: page.getByRole('heading', { name: 'qwen3:0.6b', exact: true }),
+  });
   await model.getByRole('button', { name: 'View details' }).press('Enter');
   const worker = model.getByRole('combobox', { name: 'Download worker' });
   await worker.press('Enter');
@@ -118,4 +116,92 @@ test('operator cancels a worker download and viewer can only read it', async ({
     );
   }, id);
   expect(statuses).toEqual([403, 403, 200]);
+});
+
+test('deploys a verified download and streams from the private engine', async ({
+  page,
+  request,
+}) => {
+  const download = process.env.GRIDHELM_PORTAL_CACHED_DOWNLOAD;
+  const operator = process.env.GRIDHELM_OPERATOR_PASSWORD;
+  test.skip(
+    !download || !operator,
+    'Requires a verified disposable Ollama cache with registry access blocked',
+  );
+  test.setTimeout(120_000);
+  const job = await (await request.get('/v1/downloads/' + download)).json();
+  const name = 'cached-' + Date.now();
+  const status = '/v1/deployments/' + name;
+  await login(page, 'operator@example.invalid', operator!);
+  await page.goto('/portal/?view=catalog');
+  const link = page
+    .locator('a')
+    .filter({ hasText: 'Deploy from cache' })
+    .and(page.locator('a[href^="/portal/?download=' + download + '#"]'));
+  await link.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: job.node, exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Engine profile')).toBeDisabled();
+  await expect(page.getByLabel('Engine profile')).toHaveValue('qwen3:0.6b');
+  await expect(page.getByLabel('Memory (MiB)')).toHaveValue('2048');
+  await page.getByLabel('Deployment name', { exact: true }).fill(name);
+  const placement = page.waitForResponse(
+    (r) => r.url().endsWith('/v1/placement') && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Preview placement' }).click();
+  expect(await (await placement).json()).toMatchObject({
+    download_id: download,
+    download_bytes: 0,
+    state: 'eligible',
+  });
+  try {
+    await page.getByRole('button', { name: 'Deploy model' }).click();
+    await expect(page.getByTestId('deployment-state')).toHaveText('ready', {
+      timeout: 45_000,
+    });
+    const deployment = await (await request.get(status)).json();
+    expect(deployment.download_id).toBe(download);
+    expect(new URL(deployment.endpoint).hostname).toBe('127.0.0.1');
+    const chat = await fetch(deployment.endpoint + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'qwen3:0.6b',
+        messages: [
+          { role: 'user', content: 'Reply with a short greeting. /no_think' },
+        ],
+        stream: true,
+        max_tokens: 48,
+      }),
+      signal: AbortSignal.timeout(35_000),
+    });
+    expect(chat.ok).toBe(true);
+    expect(chat.headers.get('content-type')).toContain('text/event-stream');
+    expect(chat.body).toBeTruthy();
+    let result = '';
+    for await (const chunk of chat.body!.pipeThrough(new TextDecoderStream()))
+      result += chunk;
+    const events = result
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => line.slice(6));
+    expect(events.at(-1)).toBe('[DONE]');
+    expect(
+      events
+        .slice(0, -1)
+        .some((event) =>
+          JSON.parse(event).choices?.[0]?.delta?.content?.trim(),
+        ),
+    ).toBe(true);
+  } finally {
+    if ((await request.get(status)).ok()) {
+      await request.delete(status);
+      await expect
+        .poll(async () => (await (await request.get(status)).json()).state, {
+          timeout: 30_000,
+        })
+        .toBe('stopped');
+    }
+  }
 });

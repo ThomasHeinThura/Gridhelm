@@ -27,6 +27,7 @@ type DeployRequest struct {
 	IdleSeconds    int    `json:"idle_seconds,omitempty"`
 	QueueLimit     int    `json:"queue_limit,omitempty"`
 	StartupSeconds int    `json:"startup_seconds,omitempty"`
+	DownloadID     string `json:"download_id,omitempty"`
 }
 type Deployment struct {
 	DeployRequest
@@ -47,7 +48,8 @@ const deploymentSelect = `SELECT d.id::text,d.name,d.node,d.memory_bytes,d.disk_
  d.detail,CASE WHEN d.state='ready' AND w.sampled_at >= now()-interval '30 seconds' THEN
  CASE WHEN d.mode='on-demand' THEN w.proxy_endpoint||'/deployments/'||d.id::text ELSE d.endpoint END ELSE '' END,
  d.mode,d.idle_seconds,d.queue_limit,d.startup_seconds,d.generation,
- CASE WHEN d.mode='on-demand' AND NOT d.stopping AND w.sampled_at>=now()-interval '30 seconds' THEN w.proxy_endpoint||'/deployments/'||d.id::text ELSE '' END
+ CASE WHEN d.mode='on-demand' AND NOT d.stopping AND w.sampled_at>=now()-interval '30 seconds' THEN w.proxy_endpoint||'/deployments/'||d.id::text ELSE '' END,
+ COALESCE(d.download_id::text,'')
  FROM deployments d JOIN docker_workers w ON w.node=d.node`
 
 const deploymentByName = deploymentSelect + " WHERE d.name=$1"
@@ -55,7 +57,7 @@ const deploymentByName = deploymentSelect + " WHERE d.name=$1"
 func readDeployment(row pgx.Row) (Deployment, error) {
 	d := Deployment{}
 	d.Profile = docker.Profile
-	err := row.Scan(&d.ID, &d.Name, &d.Node, &d.Memory, &d.Disk, &d.Revision, &d.State, &d.Detail, &d.Endpoint, &d.Mode, &d.IdleSeconds, &d.QueueLimit, &d.StartupSeconds, &d.Generation, &d.ProxyEndpoint)
+	err := row.Scan(&d.ID, &d.Name, &d.Node, &d.Memory, &d.Disk, &d.Revision, &d.State, &d.Detail, &d.Endpoint, &d.Mode, &d.IdleSeconds, &d.QueueLimit, &d.StartupSeconds, &d.Generation, &d.ProxyEndpoint, &d.DownloadID)
 	if d.Revision == vllm.Revision {
 		d.Profile = vllm.Profile
 	}
@@ -99,16 +101,19 @@ func (s Store) Place(ctx context.Context, r DeployRequest, preview bool) (Deploy
 	if !DeploymentName.MatchString(r.Name) || r.Node == "" || (r.Profile != docker.Profile && r.Profile != vllm.Profile) {
 		return result, fmt.Errorf("%w: invalid name, node or unsupported profile", ErrConflict)
 	}
+	if r.DownloadID != "" && !DownloadID.MatchString(r.DownloadID) {
+		return result, fmt.Errorf("%w: invalid download ID", ErrConflict)
+	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return result, err
 	}
 	defer tx.Rollback(ctx)
 	var mem, disk, download int64
-	var fresh bool
+	var fresh, cacheComplete bool
 	var workerRevision, activationEndpoint string
-	err = tx.QueryRow(ctx, `SELECT available_memory, available_disk,download_bytes, least(sampled_at, n.last_seen) >= clock_timestamp()-interval '30 seconds', profile_revision,activation_endpoint
-        FROM docker_workers w JOIN nodes n ON n.name=w.node WHERE w.node=$1 FOR UPDATE OF w`, r.Node).Scan(&mem, &disk, &download, &fresh, &workerRevision, &activationEndpoint)
+	err = tx.QueryRow(ctx, `SELECT available_memory, available_disk,download_bytes, least(sampled_at, n.last_seen) >= clock_timestamp()-interval '30 seconds', profile_revision,activation_endpoint,cache_complete
+        FROM docker_workers w JOIN nodes n ON n.name=w.node WHERE w.node=$1 FOR UPDATE OF w`, r.Node).Scan(&mem, &disk, &download, &fresh, &workerRevision, &activationEndpoint, &cacheComplete)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, fmt.Errorf("%w: node has no managed Docker sample", docker.ErrCapacity)
 	}
@@ -141,6 +146,25 @@ func (s Store) Place(ctx context.Context, r DeployRequest, preview bool) (Deploy
 	if r.Mode == "on-demand" && activationEndpoint == "" {
 		return result, fmt.Errorf("%w: worker activation proxy unavailable", docker.ErrCapacity)
 	}
+	if r.DownloadID != "" {
+		var node, revision, state string
+		err = tx.QueryRow(ctx, `SELECT node,profile_revision,state FROM worker_downloads WHERE id=$1`, r.DownloadID).
+			Scan(&node, &revision, &state)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return result, fmt.Errorf("%w: download not found", docker.ErrCapacity)
+		case err != nil:
+			return result, err
+		case node != r.Node:
+			return result, fmt.Errorf("%w: download belongs to a different worker", docker.ErrCapacity)
+		case revision != result.Revision:
+			return result, fmt.Errorf("%w: download belongs to a different pinned profile", docker.ErrCapacity)
+		case state != "succeeded":
+			return result, fmt.Errorf("%w: download has not verified its artifacts", docker.ErrCapacity)
+		case !cacheComplete || download != 0:
+			return result, fmt.Errorf("%w: worker no longer reports a complete cache", docker.ErrCapacity)
+		}
+	}
 	if workerRevision != result.Revision {
 		return result, fmt.Errorf("%w: worker image or cache failed profile preflight", docker.ErrCapacity)
 	}
@@ -170,7 +194,7 @@ func (s Store) Place(ctx context.Context, r DeployRequest, preview bool) (Deploy
 	}
 	var secret [32]byte
 	rand.Read(secret[:])
-	err = tx.QueryRow(ctx, `INSERT INTO deployments(name,node,memory_bytes,disk_bytes,profile_revision,mode,idle_seconds,queue_limit,startup_seconds,active,state,activation_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT DO NOTHING RETURNING id::text`, r.Name, r.Node, r.Memory, r.Disk, result.Revision, r.Mode, r.IdleSeconds, r.QueueLimit, r.StartupSeconds, r.Mode != "on-demand", result.State, hex.EncodeToString(secret[:])).Scan(&result.ID)
+	err = tx.QueryRow(ctx, `INSERT INTO deployments(name,node,memory_bytes,disk_bytes,profile_revision,mode,idle_seconds,queue_limit,startup_seconds,active,state,activation_key,download_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid) ON CONFLICT DO NOTHING RETURNING id::text`, r.Name, r.Node, r.Memory, r.Disk, result.Revision, r.Mode, r.IdleSeconds, r.QueueLimit, r.StartupSeconds, r.Mode != "on-demand", result.State, hex.EncodeToString(secret[:]), r.DownloadID).Scan(&result.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, ErrConflict
 	}
@@ -219,8 +243,8 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `INSERT INTO docker_workers(node,sampled_at,available_memory,available_disk,profile_revision,download_bytes,activation_endpoint,proxy_endpoint,supports_downloads) VALUES($1,clock_timestamp(),$2,$3,$4,$5,$6,$7,$8)
- ON CONFLICT(node) DO UPDATE SET sampled_at=clock_timestamp(),available_memory=excluded.available_memory,available_disk=excluded.available_disk,profile_revision=excluded.profile_revision,download_bytes=excluded.download_bytes,activation_endpoint=excluded.activation_endpoint,proxy_endpoint=excluded.proxy_endpoint,supports_downloads=excluded.supports_downloads`, r.Node, r.AvailableMemory, r.AvailableDisk, r.ProfileRevision, r.DownloadBytes, r.ActivationEndpoint, r.ProxyEndpoint, r.SupportsDownloads)
+	_, err = tx.Exec(ctx, `INSERT INTO docker_workers(node,sampled_at,available_memory,available_disk,profile_revision,download_bytes,activation_endpoint,proxy_endpoint,supports_downloads,cache_complete) VALUES($1,clock_timestamp(),$2,$3,$4,$5,$6,$7,$8,$9)
+ ON CONFLICT(node) DO UPDATE SET sampled_at=clock_timestamp(),available_memory=excluded.available_memory,available_disk=excluded.available_disk,profile_revision=excluded.profile_revision,download_bytes=excluded.download_bytes,activation_endpoint=excluded.activation_endpoint,proxy_endpoint=excluded.proxy_endpoint,supports_downloads=excluded.supports_downloads,cache_complete=excluded.cache_complete`, r.Node, r.AvailableMemory, r.AvailableDisk, r.ProfileRevision, r.DownloadBytes, r.ActivationEndpoint, r.ProxyEndpoint, r.SupportsDownloads, r.GetCacheComplete())
 	if err != nil {
 		return nil, err
 	}
@@ -231,9 +255,12 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		}
 	}
 	desired := &pb.DesiredContainer{}
-	err = tx.QueryRow(ctx, `SELECT id::text,stopping,memory_bytes,disk_bytes,profile_revision, EXISTS(SELECT FROM route_revisions WHERE previous_id=d.id),mode,idle_seconds,queue_limit,startup_seconds,active,generation,activation_key FROM deployments d WHERE node=$1 AND state <> 'stopped'`, r.Node).Scan(&desired.Id, &desired.Stop, &desired.MemoryBytes, &desired.DiskBytes, &desired.ProfileRevision, &desired.Drain, &desired.Mode, &desired.IdleSeconds, &desired.QueueLimit, &desired.StartupSeconds, &desired.Active, &desired.Generation, &desired.ActivationKey)
+	err = tx.QueryRow(ctx, `SELECT id::text,stopping,memory_bytes,disk_bytes,profile_revision, EXISTS(SELECT FROM route_revisions WHERE previous_id=d.id),mode,idle_seconds,queue_limit,startup_seconds,active,generation,activation_key,download_id IS NOT NULL FROM deployments d WHERE node=$1 AND state <> 'stopped'`, r.Node).Scan(&desired.Id, &desired.Stop, &desired.MemoryBytes, &desired.DiskBytes, &desired.ProfileRevision, &desired.Drain, &desired.Mode, &desired.IdleSeconds, &desired.QueueLimit, &desired.StartupSeconds, &desired.Active, &desired.Generation, &desired.ActivationKey, &desired.CacheOnly)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	}
+	if desired.CacheOnly && !desired.Stop && r.CacheComplete == nil {
+		desired = &pb.DesiredContainer{}
 	}
 	desired.Download, err = syncDownload(ctx, tx, r)
 	if err != nil {

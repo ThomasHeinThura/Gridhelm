@@ -269,19 +269,19 @@ func (w *Worker) startDownload() {
 	}()
 }
 
-func (w *Worker) CacheRequirement() (int64, error) {
+func (w *Worker) CacheRequirement() (int64, bool, error) {
 	if w.Revision == vllm.Revision {
 		need, err := vllmCache(cache, false)
 		if err == nil && need > 0 && !w.writable {
-			return need, errors.New("read-only vLLM cache incomplete")
+			return need, false, errors.New("read-only vLLM cache incomplete")
 		}
-		return need, err
+		return need, need == 0 && err == nil, err
 	}
 	need, present, err := missingBytes(cache)
 	if err == nil && !w.writable && (need > 0 || !present) {
-		return need, errors.New("read-only model cache incomplete")
+		return need, false, errors.New("read-only model cache incomplete")
 	}
-	return need, err
+	return need, need == 0 && present && err == nil, err
 }
 
 // ApplyDownload uses the same exclusive cache writer as Apply, without an engine.
@@ -313,7 +313,7 @@ func (w *Worker) applyDownload(d *pb.DesiredDownload, disk int64) (state, detail
 		}
 	}
 	w.verifiedBytes.Store(0)
-	need, err := w.CacheRequirement()
+	need, _, err := w.CacheRequirement()
 	if err != nil {
 		return "failed", err.Error()
 	}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -152,8 +153,52 @@ func TestWorkerDownloadLifecycle(t *testing.T) {
 	if d, err := db.Download(ctx, final.ID); err != nil || d.State != "succeeded" || d.VerifiedBytes != total {
 		t.Fatal("completed download", d, err)
 	}
-	if _, err := db.Place(ctx, spec, false); err != nil {
-		t.Fatal("verified transfer did not release reservation", err)
+	spec.DownloadID = final.ID
+	if _, err := db.Place(ctx, spec, true); !errors.Is(err, docker.ErrCapacity) || !strings.Contains(err.Error(), "complete cache") {
+		t.Fatal("missing cache sample was eligible", err)
+	}
+	sample.Download = nil
+	complete := true
+	sample.CacheComplete = &complete
+	syncWorker()
+	incompatible := spec
+	incompatible.Profile, incompatible.Memory = "qwen3-0.6b-vllm-cpu", 6<<30
+	if _, err := db.Place(ctx, incompatible, true); !errors.Is(err, docker.ErrCapacity) || !strings.Contains(err.Error(), "different pinned profile") {
+		t.Fatal("different profile was eligible", err)
+	}
+	sample.Node = other.Node
+	syncWorker()
+	sample.Node = r.Node
+	incompatible = spec
+	incompatible.Node = other.Node
+	if _, err := db.Place(ctx, incompatible, true); !errors.Is(err, docker.ErrCapacity) || !strings.Contains(err.Error(), "different worker") {
+		t.Fatal("different worker was eligible", err)
+	}
+	incompatible = spec
+	incompatible.DownloadID = next.ID
+	if _, err := db.Place(ctx, incompatible, true); !errors.Is(err, docker.ErrCapacity) || !strings.Contains(err.Error(), "not verified") {
+		t.Fatal("failed download was eligible", err)
+	}
+	preview, err := db.Place(ctx, spec, true)
+	if err != nil || preview.DownloadID != final.ID || preview.DownloadBytes == nil || *preview.DownloadBytes != 0 {
+		t.Fatal("verified cache preview", preview, err)
+	}
+	placed, err := db.Place(ctx, spec, false)
+	if err != nil || placed.DownloadID != final.ID {
+		t.Fatal("verified transfer did not release reservation", placed, err)
 	}
 	reject(r, "busy", docker.ErrCapacity)
+	if d := syncWorker(); !d.CacheOnly || d.Id != placed.ID {
+		t.Fatal("cache-only mode was lost", d)
+	}
+	sample.CacheComplete = nil
+	if d := syncWorker(); d.Id != "" {
+		t.Fatal("legacy agent received cache-only start", d)
+	}
+	if _, err := db.Stop(ctx, placed.Name); err != nil {
+		t.Fatal(err)
+	}
+	if d := syncWorker(); !d.Stop || d.Id != placed.ID {
+		t.Fatal("legacy agent cannot stop retained deployment", d)
+	}
 }

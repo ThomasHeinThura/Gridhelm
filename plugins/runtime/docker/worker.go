@@ -232,18 +232,14 @@ func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk in
 		if err := w.checkImage(ctx); err != nil {
 			return "failed", "", err
 		}
-		var need int64
-		var present bool
-		if w.Revision == vllm.Revision {
-			need, err = w.CacheRequirement()
-			present = need == 0
-		} else {
-			need, present, err = missingBytes(cache)
-		}
+		need, present, err := w.CacheRequirement()
 		if err != nil {
 			return "failed", "", err
 		}
-		if need > 0 || !present {
+		if !present {
+			if d.CacheOnly {
+				return "failed", "", errors.New("verified cache is incomplete")
+			}
 			if !w.writable {
 				return "failed", "", errors.New("model cache is read-only")
 			}
