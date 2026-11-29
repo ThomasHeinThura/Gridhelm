@@ -97,3 +97,11 @@ The normal OIDC CLI listener passed `training submit`, `list`, `status` and `can
 ### Runner cancellation verification · 29 November 2026
 
 Implementation `648f4f1e22a1ed4c92e56f0308fb1181062fa191`. The MacBook Docker Linux arm64 `make test-cpu-lora` sent SIGTERM to a running trainer after an optimizer step. The container returned 143, persisted a verified step-2 checkpoint and left no adapter in the cancelled output path. An independent container resumed and matched all losses and both adapter digests. PostgreSQL-backed `make test lint` passed. Managed worker cancellation, crash recovery, admission and MLflow run identity remain open.
+
+### Training admission verification · 29 November 2026
+
+Implementation `989360be933daa0327e889e457f37ef23bc04598`. On the MacBook with disposable schemas on the existing PostgreSQL instance, four race-enabled runs of the training, deployment and download tests passed. A fresh worker needed the pinned cache, 6 GiB of reservation, 512 MiB of host headroom and 64 MiB of artifact disk. Idle serving and active downloads blocked training. Concurrent serving, download and training requests shared one node lock, and two workers could claim a single queued job only once. Blank reports and cancellation intent preserved the reservation. The matching stop confirmation released it exactly once.
+
+A native `gridhelm-server` with an isolated schema and disposable CA exercised the actual gRPC endpoint using two enrolled `grpcurl` clients. An anonymous caller, a mismatched certificate identity and a stop from the wrong enrolled worker were denied. Reconnect returned the same attempt ID. The owner received the cancel directive and replayed the terminal acknowledgement safely. The fixture schema and private keys were removed. PostgreSQL-backed `make test lint build portal` passed for Linux arm64 and amd64.
+
+The Sol-led review selected the existing worker-row lock and treated capacity reports separately for artifact and model-cache storage. Qualification covered the controller with synthetic workers. Transferring the split, advertising trainer readiness from the actual agent, running the job, tracked resume and MLflow identity remain open.
