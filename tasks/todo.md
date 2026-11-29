@@ -115,3 +115,9 @@ Implementation `776c77ab23d7829e12ae8d778dcb94f0990d41e2`. A native MacBook `gri
 Implementation `e3e530279aedccb9fc1d6a4ddb852f1d6de3ad65`. A real enrolled MacBook Docker agent used ordinary CLI dataset registration and job submission, a dedicated copy of the existing Qwen3 cache and a disposable training volume. One trainer container completed across controller and agent restarts without creating a second attempt. Docker inspection confirmed no network, read-only root and required mounts, 6 GiB memory with swap disabled, and four CPUs. The two persisted adapter digests matched the runner report and files. A second job cancelled after an optimizer step, exited 143 and persisted a checkpoint digest matching its exact file.
 
 Focused race-enabled server, store and runtime checks plus PostgreSQL-backed `make test lint build portal` passed. The disposable worker, trainers, volumes, private keys and schema were removed. Managed resume, abrupt process-loss recovery and MLflow identity remain open.
+
+### Managed checkpoint resume verification · 29 November 2026
+
+Implementation `db4789a89bca534b12888268e06f6e90bcfaa5ce`. The enrolled MacBook Docker worker resumed a cancelled job using the CLI and the recorded digest. The job retained its ID and ran exactly one new attempt. The trainer started at the saved optimizer step 2 and both adapter digests matched an uninterrupted job on the same input. An unknown digest and a changed digest under the same resume key each returned HTTP 409. Same-length corruption of an owned checkpoint yielded a failed attempt before Docker created a trainer. All fixtures were disposable and used the existing PostgreSQL instance.
+
+Race-enabled store tests covered job replay, viewer denial and same-worker placement. A focused Chrome fixture verified the keyboard resume button and posted digest. PostgreSQL-backed `make test lint build portal` passed. Abrupt loss before a checkpoint and MLflow run identity remain open.
