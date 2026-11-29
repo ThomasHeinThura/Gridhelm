@@ -99,11 +99,28 @@ container resumed from step 2 in 7.62 s with 3,540,766,720 peak cgroup bytes.
 Both adapter digests and all 12 losses matched. The orderly step-5 and
 checkpoint rejection tests passed in the same run.
 
+## Managed worker
+
+Use the [worker enrollment procedure](../plane.md#worker-enrollment-and-local-vllm)
+and the verified vLLM CPU cache. Set `GRIDHELM_CPU_TRAINER_IMAGE` on that
+worker to the local trainer image ID. Mount the repository's `workers/train`
+directory at `/runner` read-only. Add a separate Docker named volume at
+`/training` with a root directory owned by the agent and mode 0700. Keep this
+volume across agent and controller restarts. Configure the controller's
+`GRIDHELM_DATASET_DIR` and project listener. The worker advertises the fixed
+recipe only after enrollment and local image and package preflight.
+
+Use [the project queue](../README.md#queue-a-cpu-lora-job) to submit or cancel
+a job. One confirmed trainer container owns each attempt. The model cache
+and runner mounts are read-only. The trainer writes to its own attempt
+directory and has networking and swap disabled. The worker checks adapter and
+checkpoint digests against the trainer's result before acknowledging exit.
+
 ## Scope
 
 The reload prompt is one of the training rows. The captured response tests
 adapter usability. Held-out scoring, promotion thresholds and the MLflow
-candidate record are M5.7 work. Managed job admission, protection of serving
-reservations, cancellation and worker-level recovery remain M5.6 work. The orderly and signal tests cover the worker runner. Abrupt loss and
-persisted job recovery need separate acceptance. Unsloth
+candidate record are M5.7 work. The managed pilot covers admission, serving
+reservation protection, controller reconnect, job completion and cancellation.
+Managed resume, abrupt loss and MLflow run identity remain open. Unsloth
 and GPU qualification require a separately authorized environment.

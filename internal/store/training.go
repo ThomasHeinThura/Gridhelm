@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
+	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	"github.com/jackc/pgx/v5"
 )
 
 const (
-	CPUTrainingRecipe        = "qwen3-0.6b-cpu-lora-v1"
-	CPUTrainingSplitMaxBytes = 1 << 20
+	CPUTrainingRecipe        = docker.CPUTrainingRecipe
+	CPUTrainingSplitMaxBytes = docker.CPUTrainingSplitMax
 )
 
 var ErrTrainingRequest = errors.New("training requires a valid dataset version, CPU LoRA recipe and idempotency key")

@@ -67,8 +67,9 @@ The development stack stores split bytes in its dedicated dataset volume. For a 
 
 In **Projects**, register a dataset version with four training rows and a
 training split up to 1 MiB. In **Training jobs**, choose that version and select
-**Queue CPU LoRA job**. Project managers can cancel queued jobs, and project
-viewers can read their status. Worker execution is pending.
+**Queue CPU LoRA job**. Project managers can cancel queued or assigned jobs,
+and project viewers can read their status. A separately provisioned enrolled
+worker can run the [managed MacBook CPU recipe](docs/m5-cpu-lora.md#managed-worker).
 
 Use the same authenticated project listener as dataset registration.
 

@@ -671,10 +671,14 @@ func (x *TrainingReadiness) GetStagedTrainSha256() string {
 
 // An enrolled worker confirms that this exact attempt is no longer running.
 type TrainingStopped struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId        string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	Outcome          string                 `protobuf:"bytes,2,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	AdapterSha256    string                 `protobuf:"bytes,3,opt,name=adapter_sha256,json=adapterSha256,proto3" json:"adapter_sha256,omitempty"`
+	ConfigSha256     string                 `protobuf:"bytes,4,opt,name=config_sha256,json=configSha256,proto3" json:"config_sha256,omitempty"`
+	CheckpointSha256 string                 `protobuf:"bytes,5,opt,name=checkpoint_sha256,json=checkpointSha256,proto3" json:"checkpoint_sha256,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TrainingStopped) Reset() {
@@ -710,6 +714,34 @@ func (*TrainingStopped) Descriptor() ([]byte, []int) {
 func (x *TrainingStopped) GetAttemptId() string {
 	if x != nil {
 		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *TrainingStopped) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
+}
+
+func (x *TrainingStopped) GetAdapterSha256() string {
+	if x != nil {
+		return x.AdapterSha256
+	}
+	return ""
+}
+
+func (x *TrainingStopped) GetConfigSha256() string {
+	if x != nil {
+		return x.ConfigSha256
+	}
+	return ""
+}
+
+func (x *TrainingStopped) GetCheckpointSha256() string {
+	if x != nil {
+		return x.CheckpointSha256
 	}
 	return ""
 }
@@ -1195,10 +1227,14 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x11TrainingReadiness\x12.\n" +
 	"\x13artifact_disk_bytes\x18\x01 \x01(\x03R\x11artifactDiskBytes\x12*\n" +
 	"\x11staged_attempt_id\x18\x02 \x01(\tR\x0fstagedAttemptId\x12.\n" +
-	"\x13staged_train_sha256\x18\x03 \x01(\tR\x11stagedTrainSha256\"0\n" +
+	"\x13staged_train_sha256\x18\x03 \x01(\tR\x11stagedTrainSha256\"\xc3\x01\n" +
 	"\x0fTrainingStopped\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x01 \x01(\tR\tattemptId\"\xc1\x02\n" +
+	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x18\n" +
+	"\aoutcome\x18\x02 \x01(\tR\aoutcome\x12%\n" +
+	"\x0eadapter_sha256\x18\x03 \x01(\tR\radapterSha256\x12#\n" +
+	"\rconfig_sha256\x18\x04 \x01(\tR\fconfigSha256\x12+\n" +
+	"\x11checkpoint_sha256\x18\x05 \x01(\tR\x10checkpointSha256\"\xc1\x02\n" +
 	"\x0fDesiredTraining\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x15\n" +

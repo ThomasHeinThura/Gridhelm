@@ -88,6 +88,10 @@ message TrainingReadiness {
 // An enrolled worker confirms that this exact attempt is no longer running.
 message TrainingStopped {
   string attempt_id = 1;
+  string outcome = 2;
+  string adapter_sha256 = 3;
+  string config_sha256 = 4;
+  string checkpoint_sha256 = 5;
 }
 
 message DesiredTraining {

@@ -354,8 +354,14 @@ Reconnection returns the same attempt ID. The controller verifies the exact
 training split against its recorded digest and sends at most 1 MiB over that
 worker's mTLS connection. It omits the bytes after a matching staging
 acknowledgement or on a cancellation directive. An unreadable or invalid
-split blocks training. Durable staging and trainer execution on the agent
-are part of the remaining job lifecycle.
+split blocks training. The agent atomically stages and verifies the split in a
+private attempt directory, then creates one labelled Docker trainer. Its
+pinned image runs offline with the existing model cache and runner read-only.
+The agent preserves attempts on reconnect and reports terminal state only
+after Docker confirms it. It checks output files against the trainer's
+reported digests before recording a result or a recoverable checkpoint.
+Managed checkpoint resume and MLflow tracking are part of the remaining job
+lifecycle.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a

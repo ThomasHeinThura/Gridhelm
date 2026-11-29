@@ -45,6 +45,16 @@ func Run(ctx context.Context, addr, nodeName, version, modelServer string) error
 		if err != nil {
 			return err
 		}
+		openCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		trainer, err := docker.OpenTraining(openCtx, worker, os.Getenv("GRIDHELM_WORKER_PKI_DIR") != "")
+		cancel()
+		if err != nil {
+			worker.Close()
+			return err
+		}
+		if trainer != nil {
+			defer trainer.Close()
+		}
 		client := agentv1.NewLocalDockerServiceClient(conn)
 		activation := newActivation(nodeName, func(call context.Context, req *agentv1.ActivationRequest) (*agentv1.DesiredContainer, error) {
 			return client.Activate(call, req)
@@ -67,7 +77,7 @@ func Run(ctx context.Context, addr, nodeName, version, modelServer string) error
 		go func() {
 			defer close(done)
 			defer worker.Close()
-			manageDocker(ctx, client, worker, activation)
+			manageDocker(ctx, client, worker, activation, trainer)
 		}()
 		defer func() { <-done }()
 	}

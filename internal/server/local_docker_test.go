@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
@@ -72,6 +73,26 @@ func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
 		}
 		if data, err := service.readTrainingSplit(work); status.Code(err) != codes.DataLoss || data != nil {
 			t.Fatal("unverified input sent", err)
+		}
+	}
+}
+
+func TestTrainingStopEvidenceShape(t *testing.T) {
+	good := strings.Repeat("a", 64)
+	id := "00000000-0000-0000-0000-000000000001"
+	for _, trial := range []struct {
+		stop *pb.TrainingStopped
+		want bool
+	}{
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "succeeded", AdapterSha256: good, ConfigSha256: good}, true},
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "succeeded", AdapterSha256: good}, false},
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "failed", AdapterSha256: good}, false},
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "cancelled", CheckpointSha256: good}, true},
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "cancelled", CheckpointSha256: "wrong"}, false},
+		{&pb.TrainingStopped{AttemptId: id, Outcome: "unknown"}, false},
+	} {
+		if validTrainingStop(trial.stop) != trial.want {
+			t.Fatalf("incorrect validation for %v", trial.stop)
 		}
 	}
 }

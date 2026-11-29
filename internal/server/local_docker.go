@@ -42,7 +42,7 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		stagedID, stagedDigest := ready.GetStagedAttemptId(), ready.GetStagedTrainSha256()
 		if ready.GetArtifactDiskBytes() < 0 ||
 			(stagedID != "" || stagedDigest != "") && (!workID.MatchString(stagedID) || !trainingDigest.MatchString(stagedDigest)) ||
-			r.TrainingStopped != nil && (!workID.MatchString(r.TrainingStopped.AttemptId) || r.DeploymentId != "" || r.Download != nil) {
+			r.TrainingStopped != nil && (!validTrainingStop(r.TrainingStopped) || r.DeploymentId != "" || r.Download != nil) {
 			return nil, status.Error(codes.InvalidArgument, "invalid training observation")
 		}
 		if ready != nil && s.TrainingArtifacts == nil {
@@ -102,7 +102,7 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	}
 	desired, err := s.DB.SyncDocker(ctx, r)
 	if errors.Is(err, store.ErrTrainingStop) {
-		return nil, status.Error(codes.PermissionDenied, "training stop does not match a cancelled attempt assigned to this worker")
+		return nil, status.Error(codes.PermissionDenied, "training stop does not match an attempt assigned to this worker")
 	}
 	if err != nil {
 		return nil, err
@@ -117,6 +117,21 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		}
 	}
 	return desired, nil
+}
+
+func validTrainingStop(stop *pb.TrainingStopped) bool {
+	if !workID.MatchString(stop.AttemptId) ||
+		stop.CheckpointSha256 != "" && !trainingDigest.MatchString(stop.CheckpointSha256) {
+		return false
+	}
+	switch stop.Outcome {
+	case "succeeded":
+		return stop.CheckpointSha256 == "" && trainingDigest.MatchString(stop.AdapterSha256) && trainingDigest.MatchString(stop.ConfigSha256)
+	case "", "cancelled", "failed":
+		return stop.AdapterSha256 == "" && stop.ConfigSha256 == ""
+	default:
+		return false
+	}
 }
 
 func (s LocalDocker) readTrainingSplit(work *pb.DesiredTraining) ([]byte, error) {

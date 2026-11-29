@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	cpuTrainingMemory = 6 << 30
-	cpuTrainingDisk   = 64 << 20
+	cpuTrainingMemory = docker.CPUTrainingMemory
+	cpuTrainingDisk   = docker.CPUTrainingDisk
 )
 
-var ErrTrainingStop = errors.New("training stop does not match an owned, cancelled attempt")
+var ErrTrainingStop = errors.New("training stop does not match an owned attempt")
 
 // All callers hold the docker_workers row lock while checking or reserving a node.
 func workerOccupied(ctx context.Context, tx pgx.Tx, node string) (bool, error) {
@@ -28,27 +28,41 @@ func workerOccupied(ctx context.Context, tx pgx.Tx, node string) (bool, error) {
 
 func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.DesiredTraining, error) {
 	if stop := sample.TrainingStopped; stop != nil {
-		var jobID, state string
+		outcome := stop.Outcome
+		if outcome == "" {
+			outcome = "cancelled"
+		}
+		var jobID, state, previous, adapter, config, checkpoint string
 		var stopped bool
-		err := tx.QueryRow(ctx, `SELECT j.id::text,j.state,a.stopped_at IS NOT NULL
+		err := tx.QueryRow(ctx, `SELECT j.id::text,j.state,a.stopped_at IS NOT NULL,coalesce(a.outcome,'cancelled'),
+			coalesce(a.adapter_sha256,''),coalesce(a.config_sha256,''),coalesce(a.checkpoint_sha256,'')
 			FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id WHERE a.node=$1 AND a.id=$2
-			FOR UPDATE OF a,j`, sample.Node, stop.AttemptId).Scan(&jobID, &state, &stopped)
+			FOR UPDATE OF a,j`, sample.Node, stop.AttemptId).Scan(&jobID, &state, &stopped, &previous, &adapter, &config, &checkpoint)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrTrainingStop
 		}
 		if err != nil {
 			return nil, err
 		}
-		if stopped && state == "cancelled" {
+		if stopped && previous == outcome && adapter == stop.AdapterSha256 &&
+			config == stop.ConfigSha256 && checkpoint == stop.CheckpointSha256 {
 			return nil, nil
 		}
-		if stopped || state != "cancelling" {
+		if stopped || state == "assigned" && outcome == "cancelled" ||
+			state != "assigned" && state != "cancelling" {
 			return nil, ErrTrainingStop
 		}
-		if _, err := tx.Exec(ctx, "UPDATE training_attempts SET stopped_at=clock_timestamp() WHERE id=$1", stop.AttemptId); err != nil {
+		if state == "cancelling" {
+			state = "cancelled"
+		} else {
+			state = outcome
+		}
+		if _, err := tx.Exec(ctx, `UPDATE training_attempts SET stopped_at=clock_timestamp(),outcome=$2,
+			adapter_sha256=nullif($3,''),config_sha256=nullif($4,''),checkpoint_sha256=nullif($5,'') WHERE id=$1`,
+			stop.AttemptId, outcome, stop.AdapterSha256, stop.ConfigSha256, stop.CheckpointSha256); err != nil {
 			return nil, err
 		}
-		_, err = tx.Exec(ctx, "UPDATE training_jobs SET state='cancelled',updated_at=clock_timestamp() WHERE id=$1", jobID)
+		_, err = tx.Exec(ctx, "UPDATE training_jobs SET state=$2,updated_at=clock_timestamp() WHERE id=$1", jobID, state)
 		return nil, err
 	}
 

@@ -7,7 +7,7 @@ const recipe = 'qwen3-0.6b-cpu-lora-v1';
 type TrainingJob = {
   id: string;
   dataset_id: string;
-  state: 'queued' | 'assigned' | 'cancelling' | 'cancelled';
+  state: 'queued' | 'assigned' | 'cancelling' | 'cancelled' | 'succeeded' | 'failed';
 };
 
 export function TrainingJobs({

@@ -10,7 +10,7 @@ import (
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
 
-func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *docker.Worker, activation *activationProxy) {
+func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *docker.Worker, activation *activationProxy, trainer *docker.TrainingRunner) {
 	report := &pb.WorkerSample{Node: w.Node}
 	var revision string
 	var checked time.Time
@@ -30,6 +30,9 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 		report.SupportsDownloads = true
 		report.ActivationEndpoint = w.ActivationEndpoint
 		report.ProxyEndpoint = w.ProxyEndpoint
+		if trainer != nil {
+			report.TrainingReadiness = trainer.Readiness()
+		}
 		data, err := os.ReadFile("/proc/meminfo")
 		var total, used, disk int64
 		if err == nil {
@@ -54,6 +57,11 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 			if err == nil {
 				previous := report.Download
 				report = &pb.WorkerSample{Node: w.Node}
+				if work := desired.Training; work != nil && trainer != nil && desired.Id == "" && desired.Download == nil {
+					call, cancel := context.WithTimeout(ctx, 25*time.Second)
+					report.TrainingStopped, err = trainer.Apply(call, work, total-used)
+					cancel()
+				}
 				if d := desired.Download; d != nil && desired.Id == "" {
 					if previous != nil && previous.Id == d.Id && previous.State != "downloading" && !d.Cancel {
 						report.Download = previous
