@@ -17,13 +17,13 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is CPU LoRA feasibility (M5.5).
+Checkpoint ef8e654 was verified on origin. Next deliverable is durable training jobs (M5.6).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
 - [x] M5.3 · Deploy from cache without upstream access and stream a response.
 - [x] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
-- [ ] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
+- [x] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
 - [ ] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
 - [ ] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
 - [ ] M5.8 · Verify the same client across base, candidate and rollback.
@@ -75,3 +75,9 @@ With local Keycloak identities, `make test-portal` passed 14 Chrome tests, with 
 The CLI verified `datasets register`, `list`, `status`, and `split` at the normal OIDC project listener. An identical replay returned the original ID and a changed request got 409. Restart cleared an interrupted staging directory and preserved the original version and files. A separate `pg_dump -Fc` and `pg_restore --exit-on-error` into a fresh disposable database on the same PostgreSQL instance, with a copied private artifact root, preserved the version and all three exact bytes and SHA-256 digests. Project denials remained 403 for an outsider and 404 for a version queried under another authorized project. A same-length modification after restore yielded 503 on file retrieval. The two temporary databases were removed.
 
 The read-only Sol-led review selected private filesystem staging and short database publication transactions. A follow-up review identified a restore hazard, so startup clears interrupted staging and preserves every published directory even when the connected database lacks its metadata. An ambiguous database commit was covered by code review. Fault injection at commit and a full four-database restore remain open.
+
+## CPU LoRA verification · 29 November 2026
+
+Implementation `d91d6a29ec26198aca55f1eaecb30dff1e4e69e2`. On the MacBook Docker Linux arm64 profile, `make test-cpu-lora` passed using a pinned, externally provisioned trainer, an offline copy of the seven Qwen3 files and a disposable output directory. In 12 steps, the runner updated 112 adapter tensors. A fresh container loaded the original base and saved adapter and generated the expected smoke response. The cgroup verified the 6 GiB limit with swap disabled and the four-CPU limit. The check rejected corrupted base or adapter data, a wrong training digest, an occupied output path and insufficient artifact disk space.
+
+PostgreSQL-backed `make test lint build portal` passed, including Linux arm64 and amd64 builds. The [CPU LoRA report](../docs/m5-cpu-lora.md) records the resource measurements, exact image and review decision. Managed reservations, durable jobs, evaluation and authorized GPU qualification remain open.
