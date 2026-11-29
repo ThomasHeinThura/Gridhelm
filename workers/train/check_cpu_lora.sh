@@ -113,3 +113,58 @@ printf '{}\n' >"$work/wrong-base/config.json"
 expect_failure 'pinned Qwen3 model file digest mismatch' "" --base /fixture/wrong-base \
   --adapter /fixture/artifacts/adapter infer --prompt "$probe" \
   --config-sha256 "$config_sha" --weights-sha256 "$weights_sha"
+
+checkpoint="$work/artifacts/step5.safetensors"
+run "$artifact_mount" --adapter /output/resumed train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --checkpoint /output/step5.safetensors --stop-after-step 5 >"$work/checkpoint.json"
+checkpoint_sha=$(digest "$checkpoint")
+wc -c "$checkpoint"
+python3 - "$work/checkpoint.json" "$checkpoint_sha" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as report:
+    result = json.load(report)
+assert result == {"completed_steps": 5, "next_row": 1, "checkpoint_sha256": sys.argv[2]}
+print(result)
+PY
+test ! -e "$work/artifacts/resumed"
+
+run "$artifact_mount" --adapter /output/resumed train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --resume /fixture/artifacts/step5.safetensors --resume-sha256 "$checkpoint_sha" >"$work/resumed.json"
+python3 - "$work/train.json" "$work/resumed.json" <<'PY'
+import json
+import sys
+with open(sys.argv[1]) as full, open(sys.argv[2]) as partial:
+    uninterrupted, resumed = json.load(full), json.load(partial)
+assert resumed["start_step"] == 5 and resumed["steps"] == 12
+assert resumed["loss"] == uninterrupted["loss"]
+assert resumed["adapter"] == uninterrupted["adapter"]
+print("Resumed from step 5 to 12 with identical losses and final adapter digests.")
+PY
+test "$(digest "$checkpoint")" = "$checkpoint_sha"
+
+cp "$checkpoint" "$work/damaged-checkpoint.safetensors"
+printf 'x' | dd of="$work/damaged-checkpoint.safetensors" bs=1 seek=1024 conv=notrunc 2>/dev/null
+expect_failure 'checkpoint digest or size mismatch' "$artifact_mount" --adapter /output/rejected train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --resume /fixture/damaged-checkpoint.safetensors --resume-sha256 "$checkpoint_sha"
+sed 's/GRID-17/GRID-18/g' "$runner/cpu_lora_fixture.jsonl" >"$work/different-train.jsonl"
+expect_failure 'checkpoint does not match the recipe, base and training data' \
+  "$artifact_mount" --adapter /output/rejected train \
+  --train /fixture/different-train.jsonl --train-sha256 "$(digest "$work/different-train.jsonl")" \
+  --resume /fixture/artifacts/step5.safetensors --resume-sha256 "$checkpoint_sha"
+test ! -e "$work/artifacts/rejected"
+
+container "$artifact_mount" python -c '
+from safetensors.torch import load_file, save_file
+tensors = load_file("/fixture/artifacts/step5.safetensors")
+del tensors["rng"]
+save_file(tensors, "/output/missing-rng.safetensors")
+'
+expect_failure 'checkpoint is missing a required tensor' "$artifact_mount" --adapter /output/rejected train \
+  --train /runner/cpu_lora_fixture.jsonl --train-sha256 "$train_sha" \
+  --resume /fixture/artifacts/missing-rng.safetensors \
+  --resume-sha256 "$(digest "$work/artifacts/missing-rng.safetensors")"
+test ! -e "$work/artifacts/rejected"

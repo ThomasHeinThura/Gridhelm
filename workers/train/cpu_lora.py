@@ -17,11 +17,15 @@ import torch
 from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
+from cpu_lora_checkpoint import restore_checkpoint, write_checkpoint
+
 SEED = 2026
 THREADS = 4
 TOKEN_LIMIT = 128
 EXAMPLES = 4
 EPOCHS = 3
+STEPS = EXAMPLES * EPOCHS
+RECIPE = "qwen3-0.6b-cpu-lora-v1"
 BASE = json.loads(Path(__file__).with_name("qwen3-0.6b-cpu-pins.json").read_text())
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 
@@ -92,15 +96,38 @@ def train(tokenizer, model, args):
     weights = {name: param for name, param in model.named_parameters() if param.requires_grad}
     snapshots = {name: param.detach().clone() for name, param in weights.items()}
     optimizer = torch.optim.AdamW(weights.values(), lr=0.001)
+
+    scheduler = torch.optim.lr_scheduler.ConstantLR(optimizer, factor=1.0, total_iters=STEPS)
+    inputs = {
+        "recipe": RECIPE, "base_revision": BASE["revision"],
+        "seed": SEED, "train_sha256": args.train_sha256,
+    }
     losses = []
-    for ids, labels in examples * EPOCHS:
+    if args.resume:
+        losses = restore_checkpoint(
+            args.resume, args.resume_sha256, inputs, weights, optimizer, scheduler, EXAMPLES, STEPS,
+        )
+    starting_step = len(losses)
+    if args.stop_after_step and args.stop_after_step <= starting_step:
+        raise ValueError("checkpoint step must advance the restored training position")
+    for ids, labels in (examples * EPOCHS)[starting_step:]:
         optimizer.zero_grad(set_to_none=True)
         loss = model(input_ids=ids, labels=labels, use_cache=False).loss
         if not math.isfinite(loss.item()):
             raise RuntimeError("non-finite training loss")
         loss.backward()
         optimizer.step()
+        scheduler.step()
         losses.append(loss.item())
+        if len(losses) == args.stop_after_step:
+            next_row = len(losses) % EXAMPLES
+            digest = write_checkpoint(
+                args.checkpoint, inputs, weights, optimizer, scheduler, losses, next_row,
+            )
+            print(json.dumps({
+                "completed_steps": len(losses), "next_row": next_row, "checkpoint_sha256": digest,
+            }))
+            return
     changed = sum(not torch.equal(snapshots[name], param) for name, param in weights.items())
     if not changed or not all(torch.isfinite(param).all().item() for param in weights.values()):
         raise RuntimeError("adapter weights did not change or are non-finite")
@@ -108,8 +135,7 @@ def train(tokenizer, model, args):
         model.save_pretrained(stage, safe_serialization=True, save_embedding_layers=False)
         os.rename(stage, args.adapter)
     print(json.dumps({
-        "recipe": "qwen3-0.6b-cpu-lora-v1", "base_revision": BASE["revision"],
-        "seed": SEED, "train_sha256": args.train_sha256,
+        **inputs, "start_step": starting_step,
         "steps": len(losses), "loss": losses, "changed_tensors": changed,
         "trainable_parameters": sum(p.numel() for p in weights.values()),
         "adapter": {name: checksum(args.adapter / name) for name in ADAPTER_FILES},
@@ -147,12 +173,22 @@ def main():
     training = commands.add_parser("train")
     training.add_argument("--train", type=Path, required=True)
     training.add_argument("--train-sha256", required=True)
+    training.add_argument("--checkpoint", type=Path)
+    training.add_argument("--stop-after-step", type=int)
+    training.add_argument("--resume", type=Path)
+    training.add_argument("--resume-sha256")
     inference = commands.add_parser("infer")
     inference.add_argument("--prompt", required=True)
     inference.add_argument("--config-sha256", required=True)
     inference.add_argument("--weights-sha256", required=True)
     args = parser.parse_args()
     if args.command == "train":
+        if (args.checkpoint is None) != (args.stop_after_step is None):
+            parser.error("--checkpoint and --stop-after-step must be supplied together")
+        if args.checkpoint is not None and not 1 <= args.stop_after_step < STEPS:
+            parser.error(f"checkpoint step must be between 1 and {STEPS - 1}")
+        if (args.resume is None) != (args.resume_sha256 is None):
+            parser.error("--resume and --resume-sha256 must be supplied together")
         if args.adapter.exists():
             parser.error("adapter output already exists")
         if shutil.disk_usage(args.adapter.parent).free < (64 << 20):

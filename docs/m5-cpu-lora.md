@@ -40,7 +40,7 @@ weights occupied 2,309,388 bytes.
 | Fresh reload | 4.67 s | 4,165,988,352 bytes | Generated `GRID-17` in five tokens |
 
 The check confirmed the cgroup bounds before each command. It rejected a
-corrupt base manifest file, same-size adapter corruption, a wrong training
+corrupted pinned base file, same-size adapter corruption, a wrong training
 digest, a reused output directory and less than 64 MiB of available scratch
 space. No rejected training request created an adapter. The focused check
 and PostgreSQL-backed `make test lint build portal` passed. The Go build
@@ -54,10 +54,39 @@ and the fresh reload were checked against that choice. [PEFT adapter
 save and reload](https://huggingface.co/docs/peft/main/tutorial/peft_model_config) ·
 [Docker resource constraints](https://docs.docker.com/engine/containers/resource_constraints/)
 
+## Checkpoint and resume
+
+The same check stops training after optimizer step 5 and starts a fresh
+container at row index 1 of the next epoch. The runner writes a single
+bounded safetensors file with the adapter, AdamW tensors, CPU Torch RNG and
+JSON metadata containing the scheduler, losses, data position and input
+identity. It syncs the file, publishes it under a new path, and syncs the
+directory before reporting the SHA-256. Resume verifies the supplied digest
+and saved input identity, then restores the optimizer, scheduler and RNG.
+
+The Sol-led review selected safetensors so checkpoint decoding uses named
+tensors and bounded JSON. The orderly stop makes the step and data position
+repeatable. The test compares every loss and both final adapter digests
+against uninterrupted training. [Safetensors Torch API](https://huggingface.co/docs/safetensors/en/api/torch)
+
+To run the worker CLI directly, pass `train --checkpoint PATH --stop-after-step 5`
+along with the normal training arguments. To continue in a fresh process, pass
+`train --resume PATH --resume-sha256 DIGEST` with the same base and input.
+Use the digest reported by the previous process. The stop reports a checkpoint
+and leaves the requested adapter path empty.
+
+On the MacBook Linux arm64 trainer, `make test-cpu-lora` recorded a
+6,952,765-byte step-5 checkpoint. The stopped process used 5.77 s and
+3,545,559,040 peak cgroup bytes. Resume used 6.35 s and 3,509,628,928 peak
+cgroup bytes. All 12 losses and both final artifact digests matched the
+uninterrupted run. The check rejected same-size corruption, a valid
+checkpoint paired with a different verified dataset, and a correctly hashed
+file missing its RNG tensor. PostgreSQL-backed `make test lint` also passed.
+
 ## Scope
 
 The reload prompt is one of the training rows. The captured response tests
 adapter usability. Held-out scoring, promotion thresholds and the MLflow
 candidate record are M5.7 work. Managed job admission, protection of serving
-reservations, cancellation, checkpoints and resume are M5.6 work. Unsloth
+reservations, cancellation and worker-level recovery remain M5.6 work. The orderly checkpoint test covers the runner. Signal-driven cancellation, abrupt loss and persisted job recovery need separate acceptance. Unsloth
 and GPU qualification require a separately authorized environment.

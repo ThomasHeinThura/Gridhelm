@@ -335,7 +335,10 @@ The MacBook CPU LoRA feasibility profile uses a separately provisioned Linux arm
 trainer with Transformers and PEFT. The profile verifies the pinned Qwen3-0.6B
 model and dataset digest, masks prompt tokens during training, and reloads the
 adapter in a fresh process. The isolated pilot enforces 6 GiB of memory and four
-CPUs. Managed admission and serving reservations are part of the job lifecycle.
+CPUs. A bounded safetensors checkpoint captures the adapter, optimizer,
+scheduler, CPU random state and the next training row at an optimizer boundary.
+The runner verifies the checkpoint SHA-256 and input identity before resuming.
+Managed admission and serving reservations are part of the job lifecycle.
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
 1. Create a job for an immutable base model and dataset revision with a
