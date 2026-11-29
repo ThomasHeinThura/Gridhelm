@@ -17,12 +17,12 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is project-owned dataset registration (M5.4).
+Checkpoint ef8e654 was verified on origin. Next deliverable is CPU LoRA feasibility (M5.5).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
 - [x] M5.3 · Deploy from cache without upstream access and stream a response.
-- [ ] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
+- [x] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
 - [ ] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
 - [ ] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
 - [ ] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
@@ -63,3 +63,15 @@ Implementation `3e295a4fd0b0ef54391bdacfc2e4378fa5c0e385`. PostgreSQL-backed `ma
 `make test-portal` passed 15 Chrome tests with four opt-in serving tests skipped. A signed-in operator followed **Deploy from cache**, previewed zero download bytes, created the deployment and streamed real content from the private OpenAI-compatible endpoint through the terminal `[DONE]` event. The test stopped the deployment and waited for confirmation. The on-demand placement test passed after focus moved into the input when the form mounted.
 
 `gridhelm preview --download` returned the successful download ID and zero download bytes. A different worker and a different pinned profile each got a specific HTTP 409. A deployment admitted while the worker's complete sample was still fresh failed after a required blob was removed before startup. It created no container or staging file, and preview rejected the incomplete cache after the next sample. Both disposable workers and their volumes were removed. Live streaming verification covered Ollama CPU. The vLLM cache-only path and GPU profiles were outside this run.
+
+## Dataset registration verification · 29 November 2026
+
+Implementation `301eae2d12868657b91bf5c8d17e1b457dc393bf`. On the MacBook, PostgreSQL-backed `make test lint build portal` passed with disposable schemas on the existing instance. Linux arm64 and amd64 builds passed. The parser and store tests checked canonical prompt overlap, malformed rows, checksum mismatch, staging cleanup, concurrent replay, conflicting keys and permission changes before publishing. The Go Unicode normalization package was already pinned in the module graph and uses a BSD license.
+
+`go test -race -count=1 ./internal/dataset ./internal/store -run 'TestUploadValidationAndCleanup|TestRestartKeepsPublishedVersions|TestDatasetRegistrationAndProjectScope'` passed against the same PostgreSQL instance.
+
+With local Keycloak identities, `make test-portal` passed 14 Chrome tests, with six opt-in serving and cache tests skipped in this run. At 375 px the project manager received the original split and row numbers for overlapping prompts, registered valid files and saw the recorded digest. The viewer downloaded the original JSONL bytes and received 403 on upload and all three cross-project read paths. A direct CLI upload over the line limit returned HTTP 413 with the split and line number and left no staging directory. The disposable browser projects and splits were removed.
+
+The CLI verified `datasets register`, `list`, `status`, and `split` at the normal OIDC project listener. An identical replay returned the original ID and a changed request got 409. Restart cleared an interrupted staging directory and preserved the original version and files. A separate `pg_dump -Fc` and `pg_restore --exit-on-error` into a fresh disposable database on the same PostgreSQL instance, with a copied private artifact root, preserved the version and all three exact bytes and SHA-256 digests. Project denials remained 403 for an outsider and 404 for a version queried under another authorized project. A same-length modification after restore yielded 503 on file retrieval. The two temporary databases were removed.
+
+The read-only Sol-led review selected private filesystem staging and short database publication transactions. A follow-up review identified a restore hazard, so startup clears interrupted staging and preserves every published directory even when the connected database lacks its metadata. An ambiguous database commit was covered by code review. Fault injection at commit and a full four-database restore remain open.
