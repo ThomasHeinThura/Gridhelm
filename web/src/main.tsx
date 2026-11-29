@@ -663,7 +663,7 @@ function App() {
                 )}
               </div>
             </>
-          ) : view === 'catalog' ? <Catalog/> : (
+          ) : view === 'catalog' ? <Catalog operator={session.data.role === 'operator'} nodes={nodes} /> : (
             <Workspace
               key={view}
               operator={session.data.role === 'operator'}

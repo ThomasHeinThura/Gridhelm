@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, Select, TextField } from '@radix-ui/themes';
 import { CubeIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import { MagicCard } from './magicui/Indicators';
+import { action, useSnapshot } from './api';
 
 type FileEntry = { name: string; bytes: number };
 type Model = {
@@ -14,6 +15,17 @@ type Model = {
   files?: FileEntry[];
 };
 type Results = { models: Model[]; next?: string };
+type Worker = { name: string; docker_sampled_at?: string };
+type Download = {
+  id: string;
+  node: string;
+  profile: string;
+  state: string;
+  detail?: string;
+  verified_bytes: number;
+  total_bytes: number;
+  worker_stale: boolean;
+};
 
 function usePage<T>(path: string) {
   const [result, setResult] = useState<{
@@ -82,7 +94,152 @@ function HubFiles({ model }: { model: Model }) {
   );
 }
 
-function ModelCard({ model }: { model: Model }) {
+function DownloadForm({
+  model,
+  workers,
+  refresh,
+}: {
+  model: Model;
+  workers: Worker[];
+  refresh: () => void;
+}) {
+  const [node, setNode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef<{ node: string; key: string } | null>(null);
+  async function start() {
+    if (!node || busy) return;
+    setBusy(true);
+    setError('');
+    if (pending.current?.node !== node)
+      pending.current = { node, key: crypto.randomUUID() };
+    try {
+      await action<Download>('/v1/downloads', 'POST', {
+        node,
+        profile: model.profile,
+        revision: model.revision,
+        idempotency_key: pending.current.key,
+      });
+      pending.current = null;
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not request download');
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!workers.length) return <p>No managed workers reported.</p>;
+  return (
+    <>
+      <div className="actions">
+        <Select.Root value={node} onValueChange={setNode} disabled={busy}>
+          <Select.Trigger
+            aria-label="Download worker"
+            placeholder="Select worker"
+          />
+          <Select.Content>
+            {workers.map((worker) => (
+              <Select.Item key={worker.name} value={worker.name}>
+                {worker.name}
+              </Select.Item>
+            ))}
+          </Select.Content>
+        </Select.Root>
+        <Button disabled={!node || busy} onClick={start}>
+          {busy ? 'Requesting…' : 'Download to worker'}
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
+
+function Downloads({
+  operator,
+  refresh,
+  reload,
+}: {
+  operator: boolean;
+  refresh: number;
+  reload: () => void;
+}) {
+  const snapshot = useSnapshot<Download[]>('/v1/downloads', refresh, 2000);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  async function cancel(id: string) {
+    setBusy(id);
+    setError('');
+    try {
+      await action<Download>('/v1/downloads/' + id, 'DELETE');
+      reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not cancel download');
+    } finally {
+      setBusy('');
+    }
+  }
+  return (
+    <section aria-labelledby="worker-downloads">
+      <h2 id="worker-downloads">Worker downloads</h2>
+      {snapshot.error ? (
+        <p role="alert">
+          Download status unavailable ({snapshot.error}).{' '}
+          {snapshot.data && 'Showing the last update.'}
+        </p>
+      ) : !snapshot.data ? (
+        <p role="status">Loading downloads…</p>
+      ) : (
+        !snapshot.data.length && <p>No worker downloads.</p>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {!!snapshot.data?.length && (
+        <ul className="download-list">
+          {snapshot.data.map((d) => (
+            <li key={d.id}>
+              <strong>
+                {d.profile} · {d.node}
+              </strong>
+              <div role="status">
+                {d.state}
+                {d.worker_stale && ' · worker disconnected'}
+                {d.detail && ' · ' + d.detail}
+              </div>
+              <progress
+                aria-label={`Verified bytes for ${d.profile} on ${d.node}`}
+                max={d.total_bytes}
+                value={d.verified_bytes}
+              />
+              <small>
+                {d.verified_bytes.toLocaleString()} /{' '}
+                {d.total_bytes.toLocaleString()} B
+              </small>
+              {operator &&
+                (d.state === 'queued' || d.state === 'downloading') && (
+                  <Button
+                    variant="soft"
+                    disabled={!!busy}
+                    onClick={() => cancel(d.id)}
+                  >
+                    Cancel download
+                  </Button>
+                )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ModelCard({
+  model,
+  workers,
+  refresh,
+}: {
+  model: Model;
+  workers?: Worker[];
+  refresh: () => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <MagicCard className="catalog-card">
@@ -112,18 +269,32 @@ function ModelCard({ model }: { model: Model }) {
           ) : (
             model.source === 'Hugging Face' && <HubFiles model={model} />
           )}
+          {model.profile && workers && (
+            <DownloadForm model={model} workers={workers} refresh={refresh} />
+          )}
         </div>
       )}
     </MagicCard>
   );
 }
 
-export function Catalog() {
+export function Catalog({
+  operator,
+  nodes,
+}: {
+  operator: boolean;
+  nodes: Worker[];
+}) {
   const [source, setSource] = useState('curated');
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [task, setTask] = useState('');
   const [pages, setPages] = useState(['']);
+  const [refresh, setRefresh] = useState(0);
+  const reload = () => setRefresh((n) => n + 1);
+  const workers = operator
+    ? nodes.filter((node) => node.docker_sampled_at)
+    : undefined;
   const cursor = pages[pages.length - 1];
   const path =
     source === 'curated'
@@ -206,7 +377,12 @@ export function Catalog() {
       ) : models.length ? (
         <div className="catalog-grid">
           {models.map((m) => (
-            <ModelCard key={m.source + m.id + m.revision} model={m} />
+            <ModelCard
+              key={m.source + m.id + m.revision}
+              model={m}
+              workers={workers}
+              refresh={reload}
+            />
           ))}
         </div>
       ) : (
@@ -232,6 +408,7 @@ export function Catalog() {
           )}
         </div>
       )}
+      <Downloads operator={operator} refresh={refresh} reload={reload} />
     </section>
   );
 }

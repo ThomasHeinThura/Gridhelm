@@ -36,6 +36,16 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	if r.Generation < 0 || !nodeNamePattern.MatchString(r.Node) || r.DownloadBytes < 0 || r.AvailableDisk < 0 || r.AvailableMemory < 0 || len(r.ProfileRevision) > 256 || len(r.Detail) > 4096 {
 		return nil, status.Error(codes.InvalidArgument, "invalid worker sample")
 	}
+	if d := r.Download; d != nil {
+		if !r.SupportsDownloads || !workID.MatchString(d.Id) || len(d.Detail) > 4096 || d.VerifiedBytes < 0 || r.DeploymentId != "" {
+			return nil, status.Error(codes.InvalidArgument, "invalid download observation")
+		}
+		switch d.State {
+		case "downloading", "succeeded", "failed", "cancelled":
+		default:
+			return nil, status.Error(codes.InvalidArgument, "invalid download state")
+		}
+	}
 	if r.DeploymentId != "" {
 		if !workID.MatchString(r.DeploymentId) {
 			return nil, status.Error(codes.InvalidArgument, "invalid workload ID")

@@ -53,6 +53,8 @@ message WorkerSample {
   int64 generation = 11;
   string activation_endpoint = 12;
   string proxy_endpoint = 13;
+  bool supports_downloads = 14;
+  DownloadObservation download = 15;
 }
 message DesiredContainer {
   string id = 1;
@@ -68,6 +70,20 @@ message DesiredContainer {
   bool active = 11;
   int64 generation = 12;
   string activation_key = 13;
+  DesiredDownload download = 14;
+}
+
+message DownloadObservation {
+  string id = 1;
+  string state = 2;
+  string detail = 3;
+  int64 verified_bytes = 4;
+}
+
+message DesiredDownload {
+  string id = 1;
+  string profile_revision = 2;
+  bool cancel = 3;
 }
 
 // Available on the TLS listener only. The worker keeps its private key.

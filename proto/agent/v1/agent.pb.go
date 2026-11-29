@@ -279,6 +279,8 @@ type WorkerSample struct {
 	Generation         int64                  `protobuf:"varint,11,opt,name=generation,proto3" json:"generation,omitempty"`
 	ActivationEndpoint string                 `protobuf:"bytes,12,opt,name=activation_endpoint,json=activationEndpoint,proto3" json:"activation_endpoint,omitempty"`
 	ProxyEndpoint      string                 `protobuf:"bytes,13,opt,name=proxy_endpoint,json=proxyEndpoint,proto3" json:"proxy_endpoint,omitempty"`
+	SupportsDownloads  bool                   `protobuf:"varint,14,opt,name=supports_downloads,json=supportsDownloads,proto3" json:"supports_downloads,omitempty"`
+	Download           *DownloadObservation   `protobuf:"bytes,15,opt,name=download,proto3" json:"download,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -404,6 +406,20 @@ func (x *WorkerSample) GetProxyEndpoint() string {
 	return ""
 }
 
+func (x *WorkerSample) GetSupportsDownloads() bool {
+	if x != nil {
+		return x.SupportsDownloads
+	}
+	return false
+}
+
+func (x *WorkerSample) GetDownload() *DownloadObservation {
+	if x != nil {
+		return x.Download
+	}
+	return nil
+}
+
 type DesiredContainer struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -419,6 +435,7 @@ type DesiredContainer struct {
 	Active          bool                   `protobuf:"varint,11,opt,name=active,proto3" json:"active,omitempty"`
 	Generation      int64                  `protobuf:"varint,12,opt,name=generation,proto3" json:"generation,omitempty"`
 	ActivationKey   string                 `protobuf:"bytes,13,opt,name=activation_key,json=activationKey,proto3" json:"activation_key,omitempty"`
+	Download        *DesiredDownload       `protobuf:"bytes,14,opt,name=download,proto3" json:"download,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -544,6 +561,141 @@ func (x *DesiredContainer) GetActivationKey() string {
 	return ""
 }
 
+func (x *DesiredContainer) GetDownload() *DesiredDownload {
+	if x != nil {
+		return x.Download
+	}
+	return nil
+}
+
+type DownloadObservation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Detail        string                 `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
+	VerifiedBytes int64                  `protobuf:"varint,4,opt,name=verified_bytes,json=verifiedBytes,proto3" json:"verified_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadObservation) Reset() {
+	*x = DownloadObservation{}
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadObservation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadObservation) ProtoMessage() {}
+
+func (x *DownloadObservation) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadObservation.ProtoReflect.Descriptor instead.
+func (*DownloadObservation) Descriptor() ([]byte, []int) {
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DownloadObservation) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DownloadObservation) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *DownloadObservation) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *DownloadObservation) GetVerifiedBytes() int64 {
+	if x != nil {
+		return x.VerifiedBytes
+	}
+	return 0
+}
+
+type DesiredDownload struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ProfileRevision string                 `protobuf:"bytes,2,opt,name=profile_revision,json=profileRevision,proto3" json:"profile_revision,omitempty"`
+	Cancel          bool                   `protobuf:"varint,3,opt,name=cancel,proto3" json:"cancel,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DesiredDownload) Reset() {
+	*x = DesiredDownload{}
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DesiredDownload) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DesiredDownload) ProtoMessage() {}
+
+func (x *DesiredDownload) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DesiredDownload.ProtoReflect.Descriptor instead.
+func (*DesiredDownload) Descriptor() ([]byte, []int) {
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *DesiredDownload) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *DesiredDownload) GetProfileRevision() string {
+	if x != nil {
+		return x.ProfileRevision
+	}
+	return ""
+}
+
+func (x *DesiredDownload) GetCancel() bool {
+	if x != nil {
+		return x.Cancel
+	}
+	return false
+}
+
 type JoinRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Node          string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -555,7 +707,7 @@ type JoinRequest struct {
 
 func (x *JoinRequest) Reset() {
 	*x = JoinRequest{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -567,7 +719,7 @@ func (x *JoinRequest) String() string {
 func (*JoinRequest) ProtoMessage() {}
 
 func (x *JoinRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -580,7 +732,7 @@ func (x *JoinRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinRequest.ProtoReflect.Descriptor instead.
 func (*JoinRequest) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *JoinRequest) GetNode() string {
@@ -613,7 +765,7 @@ type JoinReply struct {
 
 func (x *JoinReply) Reset() {
 	*x = JoinReply{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -625,7 +777,7 @@ func (x *JoinReply) String() string {
 func (*JoinReply) ProtoMessage() {}
 
 func (x *JoinReply) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -638,7 +790,7 @@ func (x *JoinReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JoinReply.ProtoReflect.Descriptor instead.
 func (*JoinReply) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *JoinReply) GetCertificateDer() []byte {
@@ -659,7 +811,7 @@ type ActivationRequest struct {
 
 func (x *ActivationRequest) Reset() {
 	*x = ActivationRequest{}
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -671,7 +823,7 @@ func (x *ActivationRequest) String() string {
 func (*ActivationRequest) ProtoMessage() {}
 
 func (x *ActivationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_proto_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -684,7 +836,7 @@ func (x *ActivationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivationRequest.ProtoReflect.Descriptor instead.
 func (*ActivationRequest) Descriptor() ([]byte, []int) {
-	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_proto_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ActivationRequest) GetNode() string {
@@ -730,7 +882,7 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\x13_memory_total_bytes\"\x0e\n" +
 	"\fHeartbeatAck\"\"\n" +
 	"\x0eExternalModels\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xc9\x03\n" +
+	"\x03ids\x18\x01 \x03(\tR\x03ids\"\xbc\x04\n" +
 	"\fWorkerSample\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12)\n" +
 	"\x10available_memory\x18\x02 \x01(\x03R\x0favailableMemory\x12%\n" +
@@ -747,7 +899,9 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"generation\x18\v \x01(\x03R\n" +
 	"generation\x12/\n" +
 	"\x13activation_endpoint\x18\f \x01(\tR\x12activationEndpoint\x12%\n" +
-	"\x0eproxy_endpoint\x18\r \x01(\tR\rproxyEndpoint\"\x99\x03\n" +
+	"\x0eproxy_endpoint\x18\r \x01(\tR\rproxyEndpoint\x12-\n" +
+	"\x12supports_downloads\x18\x0e \x01(\bR\x11supportsDownloads\x12B\n" +
+	"\bdownload\x18\x0f \x01(\v2&.gridhelm.agent.v1.DownloadObservationR\bdownload\"\xd9\x03\n" +
 	"\x10DesiredContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04stop\x18\x02 \x01(\bR\x04stop\x12!\n" +
@@ -766,7 +920,17 @@ const file_proto_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\f \x01(\x03R\n" +
 	"generation\x12%\n" +
-	"\x0eactivation_key\x18\r \x01(\tR\ractivationKey\"P\n" +
+	"\x0eactivation_key\x18\r \x01(\tR\ractivationKey\x12>\n" +
+	"\bdownload\x18\x0e \x01(\v2\".gridhelm.agent.v1.DesiredDownloadR\bdownload\"z\n" +
+	"\x13DownloadObservation\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x16\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12%\n" +
+	"\x0everified_bytes\x18\x04 \x01(\x03R\rverifiedBytes\"d\n" +
+	"\x0fDesiredDownload\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
+	"\x10profile_revision\x18\x02 \x01(\tR\x0fprofileRevision\x12\x16\n" +
+	"\x06cancel\x18\x03 \x01(\bR\x06cancel\"P\n" +
 	"\vJoinRequest\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12\x14\n" +
 	"\x05token\x18\x02 \x01(\tR\x05token\x12\x17\n" +
@@ -800,34 +964,38 @@ func file_proto_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_proto_agent_v1_agent_proto_rawDescData
 }
 
-var file_proto_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_proto_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_proto_agent_v1_agent_proto_goTypes = []any{
-	(*Heartbeat)(nil),         // 0: gridhelm.agent.v1.Heartbeat
-	(*Device)(nil),            // 1: gridhelm.agent.v1.Device
-	(*HeartbeatAck)(nil),      // 2: gridhelm.agent.v1.HeartbeatAck
-	(*ExternalModels)(nil),    // 3: gridhelm.agent.v1.ExternalModels
-	(*WorkerSample)(nil),      // 4: gridhelm.agent.v1.WorkerSample
-	(*DesiredContainer)(nil),  // 5: gridhelm.agent.v1.DesiredContainer
-	(*JoinRequest)(nil),       // 6: gridhelm.agent.v1.JoinRequest
-	(*JoinReply)(nil),         // 7: gridhelm.agent.v1.JoinReply
-	(*ActivationRequest)(nil), // 8: gridhelm.agent.v1.ActivationRequest
+	(*Heartbeat)(nil),           // 0: gridhelm.agent.v1.Heartbeat
+	(*Device)(nil),              // 1: gridhelm.agent.v1.Device
+	(*HeartbeatAck)(nil),        // 2: gridhelm.agent.v1.HeartbeatAck
+	(*ExternalModels)(nil),      // 3: gridhelm.agent.v1.ExternalModels
+	(*WorkerSample)(nil),        // 4: gridhelm.agent.v1.WorkerSample
+	(*DesiredContainer)(nil),    // 5: gridhelm.agent.v1.DesiredContainer
+	(*DownloadObservation)(nil), // 6: gridhelm.agent.v1.DownloadObservation
+	(*DesiredDownload)(nil),     // 7: gridhelm.agent.v1.DesiredDownload
+	(*JoinRequest)(nil),         // 8: gridhelm.agent.v1.JoinRequest
+	(*JoinReply)(nil),           // 9: gridhelm.agent.v1.JoinReply
+	(*ActivationRequest)(nil),   // 10: gridhelm.agent.v1.ActivationRequest
 }
 var file_proto_agent_v1_agent_proto_depIdxs = []int32{
-	1, // 0: gridhelm.agent.v1.Heartbeat.devices:type_name -> gridhelm.agent.v1.Device
-	3, // 1: gridhelm.agent.v1.Heartbeat.external_models:type_name -> gridhelm.agent.v1.ExternalModels
-	0, // 2: gridhelm.agent.v1.AgentService.Connect:input_type -> gridhelm.agent.v1.Heartbeat
-	4, // 3: gridhelm.agent.v1.LocalDockerService.Sync:input_type -> gridhelm.agent.v1.WorkerSample
-	8, // 4: gridhelm.agent.v1.LocalDockerService.Activate:input_type -> gridhelm.agent.v1.ActivationRequest
-	6, // 5: gridhelm.agent.v1.Enrollment.Join:input_type -> gridhelm.agent.v1.JoinRequest
-	2, // 6: gridhelm.agent.v1.AgentService.Connect:output_type -> gridhelm.agent.v1.HeartbeatAck
-	5, // 7: gridhelm.agent.v1.LocalDockerService.Sync:output_type -> gridhelm.agent.v1.DesiredContainer
-	5, // 8: gridhelm.agent.v1.LocalDockerService.Activate:output_type -> gridhelm.agent.v1.DesiredContainer
-	7, // 9: gridhelm.agent.v1.Enrollment.Join:output_type -> gridhelm.agent.v1.JoinReply
-	6, // [6:10] is the sub-list for method output_type
-	2, // [2:6] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	1,  // 0: gridhelm.agent.v1.Heartbeat.devices:type_name -> gridhelm.agent.v1.Device
+	3,  // 1: gridhelm.agent.v1.Heartbeat.external_models:type_name -> gridhelm.agent.v1.ExternalModels
+	6,  // 2: gridhelm.agent.v1.WorkerSample.download:type_name -> gridhelm.agent.v1.DownloadObservation
+	7,  // 3: gridhelm.agent.v1.DesiredContainer.download:type_name -> gridhelm.agent.v1.DesiredDownload
+	0,  // 4: gridhelm.agent.v1.AgentService.Connect:input_type -> gridhelm.agent.v1.Heartbeat
+	4,  // 5: gridhelm.agent.v1.LocalDockerService.Sync:input_type -> gridhelm.agent.v1.WorkerSample
+	10, // 6: gridhelm.agent.v1.LocalDockerService.Activate:input_type -> gridhelm.agent.v1.ActivationRequest
+	8,  // 7: gridhelm.agent.v1.Enrollment.Join:input_type -> gridhelm.agent.v1.JoinRequest
+	2,  // 8: gridhelm.agent.v1.AgentService.Connect:output_type -> gridhelm.agent.v1.HeartbeatAck
+	5,  // 9: gridhelm.agent.v1.LocalDockerService.Sync:output_type -> gridhelm.agent.v1.DesiredContainer
+	5,  // 10: gridhelm.agent.v1.LocalDockerService.Activate:output_type -> gridhelm.agent.v1.DesiredContainer
+	9,  // 11: gridhelm.agent.v1.Enrollment.Join:output_type -> gridhelm.agent.v1.JoinReply
+	8,  // [8:12] is the sub-list for method output_type
+	4,  // [4:8] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_proto_agent_v1_agent_proto_init() }
@@ -842,7 +1010,7 @@ func file_proto_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_agent_v1_agent_proto_rawDesc), len(file_proto_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

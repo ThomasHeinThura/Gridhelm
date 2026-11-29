@@ -1302,3 +1302,5 @@ label > small {
 .catalog-files { padding: 0; list-style: none; }
 .catalog-files li { display: flex; justify-content: space-between; gap: 1rem; padding: .4rem 0; border-top: 1px solid #dde2ea; }
 .catalog-files span { white-space: nowrap; }
+.download-list { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.download-list li { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; overflow-wrap: anywhere; }

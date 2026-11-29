@@ -5,16 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
 
@@ -42,6 +43,7 @@ type Worker struct {
 	writable                          bool
 	transfer                          chan error
 	cancel                            context.CancelFunc
+	verifiedBytes                     atomic.Int64
 }
 
 func Open(ctx context.Context, node, network string) (*Worker, error) {

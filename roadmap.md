@@ -41,7 +41,7 @@ Follow the [autonomous delivery plan](tasks/plan.md) for task order and [checkli
 
 ## M5 · Training data, evaluation and promotion
 
-**In progress.** Run the [dataset manifest command](README.md#fingerprint-a-local-training-dataset) to record each split’s exact file digest and row count. After catalog discovery, worker downloads and deployment from cache, register immutable manifests under a project in Gridhelm’s existing PostgreSQL database and enforce access before staging files. GB10 and shared-network acceptance continue separately.
+**In progress.** The [catalog](README.md#download-a-curated-model) supports worker downloads for pinned curated profiles. Deployment from verified cache is the next increment. Run the [dataset manifest command](README.md#fingerprint-a-local-training-dataset) to record each split’s exact file digest and row count. Project registration will use Gridhelm’s existing PostgreSQL database and enforce access before staging files. GB10 and shared-network acceptance continue separately.
 
 **Depends on M1 artifact integrity, M2 routes and M3 operations.** Register immutable dataset manifests, digests, splits, project ownership and allowed sites. Use a persistent filesystem for a single host and private versioned object storage for shared artifacts. Prove CPU LoRA on the MacBook first and qualify Unsloth separately on an authorized GPU. Track the base revision, configuration, seed, metrics, attempts, checkpoints and candidate in MLflow. Expose training, comparison and registry views and preserve rollback artifacts.
 

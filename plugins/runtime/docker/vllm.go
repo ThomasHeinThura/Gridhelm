@@ -54,7 +54,7 @@ func vllmCache(dir string, verify bool) (int64, error) {
 	}
 	return need, nil
 }
-func installVLLM(ctx context.Context, dir string) error {
+func installVLLM(ctx context.Context, dir string, verified func(int64)) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -64,17 +64,18 @@ func installVLLM(ctx context.Context, dir string) error {
 		return err
 	}
 	for _, a := range vllm.Artifacts {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		path := filepath.Join(vllm.Directory, a.Name)
 		err := verifyFile(root, path, a.Size, "sha256:"+a.SHA256)
-		if err == nil {
-			continue
+		if errors.Is(err, os.ErrNotExist) {
+			err = fetchVerified(ctx, root, vllm.BaseURL+a.Name, path, a.Size, a.SHA256)
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if err != nil {
 			return err
 		}
-		if err = fetchVerified(ctx, root, vllm.BaseURL+a.Name, path, a.Size, a.SHA256); err != nil {
-			return err
-		}
+		verified(a.Size)
 	}
 	return nil
 }

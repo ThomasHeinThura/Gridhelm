@@ -10,7 +10,20 @@ underneath, from a single DGX Spark up to a multi-node, multi-GPU cluster.
 
 ## Development sequence
 
-The [M1–M10 plan](tasks/plan.md) starts with the verified MacBook checkpoint. Open **Catalog** to browse the two pinned local profiles or search public Hugging Face models. Inspect immutable revisions, licenses, file sizes and matching profiles. Curated discovery works during a Hub outage. Worker downloads, project datasets and CPU LoRA follow. Use the [execution checklist](tasks/todo.md) to resume work. The first release target is one active controller at one site.
+The [M1–M10 plan](tasks/plan.md) starts with the verified MacBook checkpoint. Open **Catalog** to browse the two pinned local profiles or search public Hugging Face models. Inspect immutable revisions, licenses, file sizes and matching profiles. Curated discovery works during a Hub outage. Use the [execution checklist](tasks/todo.md) to resume work. The first release target is one active controller at one site.
+
+## Download a curated model
+
+As an operator, open a curated model's details in **Catalog**, select an idle managed worker with the matching profile, and choose **Download to worker**. The **Worker downloads** list shows verified bytes, completion and cancellation. Viewers can follow the list. The operation fills the worker cache without starting an engine.
+
+The CLI uses the same operations. Get the profile and pinned revision from Catalog or `GET /v1/catalog`. Reuse the same key to retry a request with an unknown outcome. Use a new key to retry a failed or cancelled operation.
+
+```sh
+gridhelm downloads start --node WORKER --profile PROFILE --revision REVISION --key REQUEST_KEY
+gridhelm downloads list
+gridhelm downloads status DOWNLOAD_ID
+gridhelm downloads cancel DOWNLOAD_ID
+```
 
 ## Fingerprint a local training dataset
 

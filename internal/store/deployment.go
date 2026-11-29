@@ -148,7 +148,8 @@ func (s Store) Place(ctx context.Context, r DeployRequest, preview bool) (Deploy
 		return result, err
 	}
 	var occupied bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM deployments WHERE node=$1 AND state <> 'stopped')`, r.Node).Scan(&occupied); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM deployments WHERE node=$1 AND state <> 'stopped')
+		OR EXISTS(SELECT FROM worker_downloads WHERE node=$1 AND `+downloadActive+`)`, r.Node).Scan(&occupied); err != nil {
 		return result, err
 	}
 	if occupied {
@@ -218,8 +219,8 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `INSERT INTO docker_workers(node,sampled_at,available_memory,available_disk,profile_revision,download_bytes,activation_endpoint,proxy_endpoint) VALUES($1,clock_timestamp(),$2,$3,$4,$5,$6,$7)
- ON CONFLICT(node) DO UPDATE SET sampled_at=clock_timestamp(),available_memory=excluded.available_memory,available_disk=excluded.available_disk,profile_revision=excluded.profile_revision,download_bytes=excluded.download_bytes,activation_endpoint=excluded.activation_endpoint,proxy_endpoint=excluded.proxy_endpoint`, r.Node, r.AvailableMemory, r.AvailableDisk, r.ProfileRevision, r.DownloadBytes, r.ActivationEndpoint, r.ProxyEndpoint)
+	_, err = tx.Exec(ctx, `INSERT INTO docker_workers(node,sampled_at,available_memory,available_disk,profile_revision,download_bytes,activation_endpoint,proxy_endpoint,supports_downloads) VALUES($1,clock_timestamp(),$2,$3,$4,$5,$6,$7,$8)
+ ON CONFLICT(node) DO UPDATE SET sampled_at=clock_timestamp(),available_memory=excluded.available_memory,available_disk=excluded.available_disk,profile_revision=excluded.profile_revision,download_bytes=excluded.download_bytes,activation_endpoint=excluded.activation_endpoint,proxy_endpoint=excluded.proxy_endpoint,supports_downloads=excluded.supports_downloads`, r.Node, r.AvailableMemory, r.AvailableDisk, r.ProfileRevision, r.DownloadBytes, r.ActivationEndpoint, r.ProxyEndpoint, r.SupportsDownloads)
 	if err != nil {
 		return nil, err
 	}
@@ -232,6 +233,10 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	desired := &pb.DesiredContainer{}
 	err = tx.QueryRow(ctx, `SELECT id::text,stopping,memory_bytes,disk_bytes,profile_revision, EXISTS(SELECT FROM route_revisions WHERE previous_id=d.id),mode,idle_seconds,queue_limit,startup_seconds,active,generation,activation_key FROM deployments d WHERE node=$1 AND state <> 'stopped'`, r.Node).Scan(&desired.Id, &desired.Stop, &desired.MemoryBytes, &desired.DiskBytes, &desired.ProfileRevision, &desired.Drain, &desired.Mode, &desired.IdleSeconds, &desired.QueueLimit, &desired.StartupSeconds, &desired.Active, &desired.Generation, &desired.ActivationKey)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	desired.Download, err = syncDownload(ctx, tx, r)
+	if err != nil {
 		return nil, err
 	}
 	return desired, tx.Commit(ctx)

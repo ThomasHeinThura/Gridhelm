@@ -44,7 +44,7 @@ func TestVerifiedWriteAndCacheMiss(t *testing.T) {
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unavailable", 503) }))
 	defer upstream.Close()
-	if err := installCache(context.Background(), dir, upstream.URL+"/"); err == nil {
+	if err := installCache(context.Background(), dir, upstream.URL+"/", func(int64) {}); err == nil {
 		t.Fatal("accepted failed download")
 	}
 	if present, err := modelFile(root); err != nil || present {
@@ -65,7 +65,7 @@ func TestCanceledTransferCanBeRetried(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- installCache(ctx, dir, registry.URL+"/") }()
+	go func() { done <- installCache(ctx, dir, registry.URL+"/", func(int64) {}) }()
 	select {
 	case <-received:
 	case <-time.After(5 * time.Second):

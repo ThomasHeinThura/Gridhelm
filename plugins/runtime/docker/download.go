@@ -9,13 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
+	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
 
 //go:embed qwen3-0.6b.manifest
@@ -121,7 +123,7 @@ func missingBytes(dir string) (int64, bool, error) {
 	return need, present, nil
 }
 
-func installCache(ctx context.Context, dir, base string) error {
+func installCache(ctx context.Context, dir, base string, verified func(int64)) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
@@ -143,15 +145,13 @@ func installCache(ctx context.Context, dir, base string) error {
 			return err
 		}
 		e := b.verify(root)
-		if e == nil {
-			continue
+		if errors.Is(e, os.ErrNotExist) {
+			e = fetchVerified(ctx, root, base+b.Digest, b.path(), b.Size, strings.TrimPrefix(b.Digest, "sha256:"))
 		}
-		if !errors.Is(e, os.ErrNotExist) {
+		if e != nil {
 			return e
 		}
-		if e := fetchVerified(ctx, root, base+b.Digest, b.path(), b.Size, strings.TrimPrefix(b.Digest, "sha256:")); e != nil {
-			return e
-		}
+		verified(b.Size)
 	}
 	if present {
 		return nil
@@ -258,11 +258,13 @@ func (w *Worker) startDownload() {
 	done := make(chan error, 1)
 	w.transfer = done
 	w.cancel = cancel
+	w.verifiedBytes.Store(0)
+	verified := func(size int64) { w.verifiedBytes.Add(size) }
 	go func() {
 		if w.Revision == vllm.Revision {
-			done <- installVLLM(ctx, cache)
+			done <- installVLLM(ctx, cache, verified)
 		} else {
-			done <- installCache(ctx, cache, registry)
+			done <- installCache(ctx, cache, registry, verified)
 		}
 	}()
 }
@@ -280,4 +282,44 @@ func (w *Worker) CacheRequirement() (int64, error) {
 		return need, errors.New("read-only model cache incomplete")
 	}
 	return need, err
+}
+
+// ApplyDownload uses the same exclusive cache writer as Apply, without an engine.
+func (w *Worker) ApplyDownload(d *pb.DesiredDownload, disk int64) *pb.DownloadObservation {
+	state, detail := w.applyDownload(d, disk)
+	return &pb.DownloadObservation{Id: d.Id, State: state, Detail: detail, VerifiedBytes: w.verifiedBytes.Load()}
+}
+
+func (w *Worker) applyDownload(d *pb.DesiredDownload, disk int64) (state, detail string) {
+	if !uuid.MatchString(d.Id) {
+		return "failed", "invalid download ID"
+	}
+	if d.Cancel {
+		w.finishDownload(true)
+		return "cancelled", ""
+	}
+	if d.ProfileRevision != w.Revision {
+		return "failed", "unsupported download profile revision"
+	}
+	if w.transfer != nil {
+		finished, err := w.finishDownload(false)
+		switch {
+		case err != nil:
+			return "failed", err.Error()
+		case finished:
+			return "succeeded", ""
+		default:
+			return "downloading", ""
+		}
+	}
+	w.verifiedBytes.Store(0)
+	need, err := w.CacheRequirement()
+	if err != nil {
+		return "failed", err.Error()
+	}
+	if need > disk || disk-need < DiskMin {
+		return "failed", "insufficient free cache disk"
+	}
+	w.startDownload()
+	return "downloading", ""
 }

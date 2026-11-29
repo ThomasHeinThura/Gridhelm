@@ -27,6 +27,7 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 			checked = time.Now()
 		}
 		report.ProfileRevision = revision
+		report.SupportsDownloads = true
 		report.ActivationEndpoint = w.ActivationEndpoint
 		report.ProxyEndpoint = w.ProxyEndpoint
 		data, err := os.ReadFile("/proc/meminfo")
@@ -50,7 +51,15 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 			cancel()
 			err = e
 			if err == nil {
+				previous := report.Download
 				report = &pb.WorkerSample{Node: w.Node}
+				if d := desired.Download; d != nil && desired.Id == "" {
+					if previous != nil && previous.Id == d.Id && previous.State != "downloading" && !d.Cancel {
+						report.Download = previous
+					} else {
+						report.Download = w.ApplyDownload(d, disk)
+					}
+				}
 				plan, state := activation.plan(desired)
 				if desired.Id != "" {
 					var endpoint string

@@ -39,6 +39,7 @@ func LocalResources(db store.Store, gatewayEnabled bool) http.Handler {
 	mux.Handle("/", Handler(db))
 	mux.HandleFunc("GET /v1/catalog", catalog)
 	mux.HandleFunc("GET /v1/catalog/files", catalogFiles)
+	downloadEndpoints(mux, db)
 	mux.HandleFunc("POST /v1/deployments/{name}/activation", func(w http.ResponseWriter, r *http.Request) {
 		d, err := db.Activate(r.Context(), r.PathValue("name"), "", "", 0)
 		if err != nil {
