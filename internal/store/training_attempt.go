@@ -6,6 +6,7 @@ import (
 
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
+	"github.com/ThomasHeinThura/gridhelm/plugins/tracing/mlflow"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 	"github.com/jackc/pgx/v5"
 )
@@ -33,7 +34,7 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 			outcome = "cancelled"
 		}
 		var jobID, state, previous, adapter, config, checkpoint, testSHA string
-		var saved *TrainingEvaluation
+		var saved *mlflow.EvaluationSummary
 		var stopped bool
 		err := tx.QueryRow(ctx, `SELECT j.id::text,j.state,a.stopped_at IS NOT NULL,coalesce(a.outcome,'cancelled'),
 			coalesce(a.adapter_sha256,''),coalesce(a.config_sha256,''),coalesce(a.checkpoint_sha256,''),
@@ -47,12 +48,12 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 		if err != nil {
 			return nil, err
 		}
-		var evaluation *TrainingEvaluation
+		var evaluation *mlflow.EvaluationSummary
 		if e := stop.Evaluation; e != nil {
 			if outcome != "succeeded" || testSHA == "" || e.TestSha256 != testSHA || !docker.ValidTrainingEvaluation(e) {
 				return nil, ErrTrainingStop
 			}
-			evaluation = &TrainingEvaluation{
+			evaluation = &mlflow.EvaluationSummary{
 				TestSHA256: e.TestSha256, ReportSHA256: e.ReportSha256, Samples: e.Samples,
 				BaseExactMatches: e.BaseExactMatches, CandidateExactMatches: e.CandidateExactMatches,
 				BaseMeanLatencyNS: e.BaseMeanLatencyNs, CandidateMeanLatencyNS: e.CandidateMeanLatencyNs, Promotable: e.Promotable,

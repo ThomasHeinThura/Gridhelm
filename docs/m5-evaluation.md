@@ -36,8 +36,15 @@ The worker checks the report file digest before acknowledging success.
 metrics and report digest. A completed evaluation can miss the threshold.
 The detailed report is stored in `evaluation.json` in the worker's private
 attempt directory. An installation operator can recompute it with the command
-above using the exact registered test bytes. MLflow metric and artifact linkage,
-registry and publication enforcement remain M5.7 work.
+above using the exact registered test bytes.
+
+When tracking is configured, Gridhelm logs six `heldout.*` metrics and a
+digest-only manifest under `heldout/ATTEMPT_ID.json` on the job's existing
+MLflow run. The controller requires the local proxied artifact root and
+checks the run tags, metric values and exact manifest bytes before reporting
+`mlflow_evaluation_logged: true` in `training status`. Both passing and below-threshold
+outcomes are tracked. Raw rows stay on the worker. Candidate registry and
+publication enforcement remain M5.7 work. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
 
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).

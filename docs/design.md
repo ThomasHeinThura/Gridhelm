@@ -384,6 +384,14 @@ miss remains a completed evaluation. PostgreSQL tests verify mixed agent
 compatibility and evidence replay, and an enrolled worker exercises both
 threshold outcomes through the CLI.
 
+After the attempt stops, the controller logs aggregate held-out metrics with
+the recorded finish timestamp on the existing MLflow run. It adds a private
+manifest containing provenance and digests under the run's proxied artifact
+root. Both outputs require readback before the controller records completion.
+A subsequent reconciliation reuses the existing metrics and artifact after
+an ambiguous write. A conflicting remote value leaves evaluation tracking
+pending. The manifest excludes the saved prediction rows.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

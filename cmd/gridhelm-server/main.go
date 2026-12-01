@@ -160,6 +160,9 @@ func run(ctx context.Context, path string) error {
 					if err := db.ReconcileTrainingRun(loop, client); err != nil && loop.Err() == nil {
 						log.Printf("training tracking reconciliation: %v", err)
 					}
+					if err := db.ReconcileTrainingEvaluation(loop, client); err != nil && loop.Err() == nil {
+						log.Printf("training evaluation tracking reconciliation: %v", err)
+					}
 				}
 			}
 		}()

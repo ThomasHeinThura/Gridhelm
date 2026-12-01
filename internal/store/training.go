@@ -10,6 +10,7 @@ import (
 
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
+	"github.com/ThomasHeinThura/gridhelm/plugins/tracing/mlflow"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -30,44 +31,35 @@ type TrainingRequest struct {
 }
 
 type TrainingJob struct {
-	ID               string              `json:"id"`
-	Project          string              `json:"project"`
-	DatasetID        string              `json:"dataset_id"`
-	Recipe           string              `json:"recipe"`
-	BaseRevision     string              `json:"base_revision"`
-	MLflowRunID      string              `json:"mlflow_run_id,omitempty"`
-	AttemptID        string              `json:"attempt_id,omitempty"`
-	CheckpointSHA256 string              `json:"checkpoint_sha256,omitempty"`
-	TrainSHA256      string              `json:"train_sha256"`
-	TestSHA256       string              `json:"test_sha256,omitempty"`
-	Evaluation       *TrainingEvaluation `json:"evaluation,omitempty"`
-	State            string              `json:"state"`
-	CreatedAt        time.Time           `json:"created_at"`
-	UpdatedAt        time.Time           `json:"updated_at"`
-}
-
-type TrainingEvaluation struct {
-	TestSHA256             string `json:"test_sha256"`
-	ReportSHA256           string `json:"report_sha256"`
-	Samples                int32  `json:"samples"`
-	BaseExactMatches       int32  `json:"base_exact_matches"`
-	CandidateExactMatches  int32  `json:"candidate_exact_matches"`
-	BaseMeanLatencyNS      int64  `json:"base_mean_latency_ns"`
-	CandidateMeanLatencyNS int64  `json:"candidate_mean_latency_ns"`
-	Promotable             bool   `json:"promotable"`
+	ID                     string                    `json:"id"`
+	Project                string                    `json:"project"`
+	DatasetID              string                    `json:"dataset_id"`
+	Recipe                 string                    `json:"recipe"`
+	BaseRevision           string                    `json:"base_revision"`
+	MLflowRunID            string                    `json:"mlflow_run_id,omitempty"`
+	AttemptID              string                    `json:"attempt_id,omitempty"`
+	CheckpointSHA256       string                    `json:"checkpoint_sha256,omitempty"`
+	TrainSHA256            string                    `json:"train_sha256"`
+	TestSHA256             string                    `json:"test_sha256,omitempty"`
+	Evaluation             *mlflow.EvaluationSummary `json:"evaluation,omitempty"`
+	MLflowEvaluationLogged bool                      `json:"mlflow_evaluation_logged,omitempty"`
+	State                  string                    `json:"state"`
+	CreatedAt              time.Time                 `json:"created_at"`
+	UpdatedAt              time.Time                 `json:"updated_at"`
 }
 
 const latestTrainingAttempt = " FROM training_attempts WHERE job_id=training_jobs.id ORDER BY started_at DESC,id DESC LIMIT 1"
 const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at," +
 	"coalesce((SELECT id::text" + latestTrainingAttempt + "),'')," +
 	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),''),coalesce(mlflow_run_id,'')," +
-	"coalesce(test_sha256,''),(SELECT evaluation" + latestTrainingAttempt + ")"
+	"coalesce(test_sha256,''),(SELECT evaluation" + latestTrainingAttempt + ")," +
+	"coalesce((SELECT mlflow_evaluation_logged_at IS NOT NULL" + latestTrainingAttempt + "),false)"
 
 func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
 	var job TrainingJob
 	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
 		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256, &job.MLflowRunID,
-		&job.TestSHA256, &job.Evaluation)
+		&job.TestSHA256, &job.Evaluation, &job.MLflowEvaluationLogged)
 	return job, err
 }
 

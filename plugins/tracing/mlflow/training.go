@@ -30,8 +30,12 @@ type Client struct {
 }
 
 type TrainingRun struct {
-	JobID, DatasetID, Recipe, BaseRevision, TrainSHA256 string
-	CreatedAt                                           time.Time
+	JobID        string    `json:"job_id"`
+	DatasetID    string    `json:"dataset_id"`
+	Recipe       string    `json:"recipe"`
+	BaseRevision string    `json:"base_revision"`
+	TrainSHA256  string    `json:"train_sha256"`
+	CreatedAt    time.Time `json:"-"`
 }
 
 type tag struct {
@@ -41,11 +45,13 @@ type tag struct {
 
 type run struct {
 	Info struct {
-		ID        string `json:"run_id"`
-		Lifecycle string `json:"lifecycle_stage"`
+		ID          string `json:"run_id"`
+		Lifecycle   string `json:"lifecycle_stage"`
+		ArtifactURI string `json:"artifact_uri"`
 	} `json:"info"`
 	Data struct {
-		Tags []tag `json:"tags"`
+		Tags    []tag    `json:"tags"`
+		Metrics []metric `json:"metrics"`
 	} `json:"data"`
 }
 
@@ -132,6 +138,10 @@ func (c *Client) post(ctx context.Context, action string, body any, result any) 
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	return c.readJSON(req, action, result)
+}
+
+func (c *Client) readJSON(req *http.Request, action string, result any) error {
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err

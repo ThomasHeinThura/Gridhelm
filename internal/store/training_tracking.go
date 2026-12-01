@@ -47,3 +47,31 @@ func (s Store) ReconcileTrainingRun(ctx context.Context, client *mlflow.Client) 
 	_, err = s.Pool.Exec(ctx, "UPDATE training_jobs SET mlflow_run_id=$2 WHERE id=$1 AND mlflow_run_id IS NULL", job.JobID, id)
 	return err
 }
+
+func (s Store) ReconcileTrainingEvaluation(ctx context.Context, client *mlflow.Client) error {
+	var e mlflow.Evaluation
+	err := s.Pool.QueryRow(ctx, `SELECT j.id::text,j.dataset_id::text,j.recipe,j.base_revision,j.train_sha256,
+		j.mlflow_run_id,a.id::text,a.adapter_sha256,a.config_sha256,a.stopped_at,a.evaluation
+		FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id
+		WHERE a.evaluation IS NOT NULL AND a.mlflow_evaluation_logged_at IS NULL
+		AND j.mlflow_run_id IS NOT NULL AND j.state='succeeded'
+		ORDER BY a.mlflow_evaluation_checked_at NULLS FIRST,a.id LIMIT 1`).
+		Scan(&e.JobID, &e.DatasetID, &e.Recipe, &e.BaseRevision, &e.TrainSHA256, &e.RunID,
+			&e.AttemptID, &e.AdapterSHA256, &e.ConfigSHA256, &e.EvaluatedAt, &e.Summary)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := s.Pool.Exec(ctx, "UPDATE training_attempts SET mlflow_evaluation_checked_at=clock_timestamp() WHERE id=$1", e.AttemptID); err != nil {
+		return err
+	}
+	e.EvaluatedAt = e.EvaluatedAt.UTC()
+	if err := client.EnsureEvaluation(ctx, e); err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `UPDATE training_attempts SET mlflow_evaluation_logged_at=clock_timestamp()
+		WHERE id=$1 AND mlflow_evaluation_logged_at IS NULL`, e.AttemptID)
+	return err
+}
