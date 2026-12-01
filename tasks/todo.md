@@ -17,7 +17,7 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is held-out evaluation and registry (M5.7).
+Checkpoint ef8e654 was verified on origin. Next deliverable is stable alias promotion and rollback (M5.8).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
@@ -25,7 +25,7 @@ Checkpoint ef8e654 was verified on origin. Next deliverable is held-out evaluati
 - [x] M5.4 · Register project-owned splits. Test overlap, other-project denial and restore.
 - [x] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
 - [x] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
-- [ ] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
+- [x] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
 - [ ] M5.8 · Verify the same client across base, candidate and rollback.
 - [ ] M5.9 · Restore the dataset, checkpoint, model version, trace and route history.
 - [ ] M6 · Qualify local multi-worker placement and the selected GGUF engine.
@@ -153,3 +153,11 @@ The normal OIDC CLI and an enrolled Docker worker produced one passing and one b
 Implementation `aa75a1c1e30704c468c26142a4972f45b2d97bda`. On the MacBook with the existing PostgreSQL instance, `make test lint build`, `make proto`, and `go test -race -count=1 ./internal/dataset ./internal/store ./internal/server` passed. The tests covered the wire-size limit, digest mismatch, a below-threshold export, cancellation winning over a completed worker report, lost acknowledgement replay, same-size corruption and symlink refusal.
 
 The normal project CLI and a real enrolled Docker worker staged 2,309,399 bytes for one passing job and no adapter for a below-threshold job. Both staged files had mode 0400 and matched the worker's files byte for byte. The CLI reported the staged state after controller restart. Both jobs retained their aggregate MLflow evidence, and worker containers, volumes, schema and experiment fixtures were retired. The staged bundle has not yet been registered in MLflow or served through a published route.
+
+### Candidate registry verification · 1 December 2026
+
+Implementation `ac32393155093f5e0efdfda21b86b96ad3a284a0`. MacBook PostgreSQL-backed `make test lint build` and `go test -race -count=1 ./internal/store ./plugins/tracing/mlflow` passed. The MLflow adapter test recovered a model version after a lost create response with one outbound create and rejected duplicate versions, wrong source, changed bytes and a below-threshold candidate.
+
+An enrolled Docker worker and the normal OIDC CLI produced a passing and a below-threshold job in the single PostgreSQL installation. MLflow 3.18.0 returned exactly one `READY` version for the passing job. Its recorded run and artifact path matched the CLI, and both downloaded PEFT files matched the worker bytes. A controller restart preserved the exact version. The below-threshold job retained its scores and had no registered model. The disposable registry name, experiment, worker and schema were retired.
+
+`make dev-up` served the built assets byte for byte. `make test-portal` passed 16 Chrome checks with six opt-in cases skipped. The browser fixture verified that a viewer can inspect the exact version and metrics with the keyboard. M5.7 is complete for the MacBook CPU profile. Private candidate serving, stable alias cutover and rollback remain M5.8 gates.
