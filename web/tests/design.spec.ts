@@ -391,3 +391,25 @@ test('project manager resumes a job with its recorded checkpoint', async ({ page
   await expect(training.getByRole('status')).toHaveText('Checkpoint resume queued.');
   await expect(training.getByText('fixture-dataset · queued')).toBeVisible();
 });
+
+test('project viewer can inspect an exact candidate version', async ({ page }) => {
+  await page.route('**/portal/api/v1/projects', (route) =>
+    route.fulfill({ json: [{ name: 'alpha', role: 'viewer', aliases: [] }] }),
+  );
+  await page.route('**/portal/api/v1/projects/alpha/training-jobs', (route) =>
+    route.fulfill({ json: [{
+      id: 'fixture-job', dataset_id: 'fixture-dataset', state: 'succeeded',
+      candidate: { name: 'gridhelm-fixture-job', version: '1' },
+      evaluation: {
+        samples: 2, base_exact_matches: 0, candidate_exact_matches: 2, promotable: true,
+        base_mean_latency_ns: 2_000_000, candidate_mean_latency_ns: 1_000_000,
+      },
+    }] }),
+  );
+  await page.goto('/portal/?view=projects');
+  const training = page.getByRole('region', { name: 'Training jobs' });
+  await training.getByText('fixture-dataset · succeeded').press('Enter');
+  await expect(training.getByText('Held-out threshold met.')).toBeVisible();
+  await expect(training.getByText('Registered candidate gridhelm-fixture-job · version 1')).toBeVisible();
+  await expect(training.getByRole('button', { name: 'Queue CPU LoRA job' })).toHaveCount(0);
+});

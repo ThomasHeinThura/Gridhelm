@@ -43,14 +43,21 @@ digest-only manifest under `heldout/ATTEMPT_ID.json` on the job's existing
 MLflow run. The controller requires the local proxied artifact root and
 checks the run tags, metric values and exact manifest bytes before reporting
 `mlflow_evaluation_logged: true` in `training status`. Both passing and below-threshold
-outcomes are tracked. Raw rows stay on the worker. Candidate registry and
-publication enforcement remain M5.7 work. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
+outcomes are tracked. Raw rows stay on the worker. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
 
 A passing attempt on a worker that supports adapter export shows
 `adapter_staged: true` after the controller stores the two digest-verified
 PEFT files in the private artifact root. An already-completed attempt
 keeps its original evaluation. Submit a new evaluated job on an updated
 worker when an earlier attempt has no staged adapter.
+
+The controller registers a candidate only after a passing evaluation, durable
+adapter transfer, and MLflow evidence readback. The job shows the exact model
+name and version after both files have been uploaded and verified in the
+MLflow run's artifact directory and the version is `READY`. The registry
+version refers to the PEFT adapter bundle for the pinned base. Below-threshold
+evaluations keep their scores without creating a candidate. M5.8 qualifies
+private serving, stable alias promotion and rollback.
 
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).

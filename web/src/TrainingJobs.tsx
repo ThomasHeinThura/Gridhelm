@@ -10,6 +10,8 @@ type TrainingJob = {
   dataset_id: string;
   checkpoint_sha256?: string;
   mlflow_run_id?: string;
+  adapter_staged?: boolean;
+  candidate?: { name: string; version: string };
   test_sha256?: string;
   evaluation?: {
     samples: number;
@@ -145,6 +147,9 @@ export function TrainingJobs({
                 <p>Job <code>{job.id}</code></p>
                 <p>Dataset version <code>{job.dataset_id}</code></p>
                 {job.mlflow_run_id && <p>MLflow run <code>{job.mlflow_run_id}</code></p>}
+                {job.candidate ? (
+                  <p>Registered candidate <code>{job.candidate.name}</code> · version {job.candidate.version}</p>
+                ) : job.adapter_staged && <p>Candidate registration pending.</p>}
                 {job.evaluation ? (
                   <div>
                     <p>Held-out threshold {job.evaluation.promotable ? 'met' : 'missed'}.</p>

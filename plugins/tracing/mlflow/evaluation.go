@@ -92,7 +92,7 @@ func (c *Client) EnsureEvaluation(ctx context.Context, e Evaluation) error {
 	}
 	if len(missing) != 0 {
 		var ack struct{}
-		if err := c.post(ctx, "log-batch", map[string]any{"run_id": e.RunID, "metrics": missing}, &ack); err != nil {
+		if err := c.post(ctx, "runs/log-batch", map[string]any{"run_id": e.RunID, "metrics": missing}, &ack); err != nil {
 			return err
 		}
 		tracked, err := c.evaluationRun(ctx, e, artifactRoot)
@@ -104,22 +104,7 @@ func (c *Client) EnsureEvaluation(ctx context.Context, e Evaluation) error {
 		}
 	}
 	if !found {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(manifest))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Content-Type", "application/octet-stream")
-		res, err := c.http.Do(req)
-		if err != nil {
-			return err
-		}
-		res.Body.Close()
-		if res.StatusCode != http.StatusOK {
-			return fmt.Errorf("MLflow evaluation artifact upload returned HTTP %d", res.StatusCode)
-		}
-		if found, err := c.checkArtifact(ctx, target, manifest); err != nil || !found {
-			return errors.Join(errors.New("MLflow evaluation artifact readback incomplete"), err)
-		}
+		return c.writeArtifact(ctx, target, manifest)
 	}
 	return nil
 }
@@ -128,13 +113,7 @@ func (c *Client) evaluationRun(ctx context.Context, e Evaluation, artifactRoot s
 	var result struct {
 		Run run `json:"run"`
 	}
-	target := c.base.JoinPath("api/2.0/mlflow/runs/get")
-	target.RawQuery = url.Values{"run_id": {e.RunID}}.Encode()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
-	if err != nil {
-		return run{}, err
-	}
-	if err := c.readJSON(req, "get", &result); err != nil {
+	if err := c.get(ctx, "runs/get", url.Values{"run_id": {e.RunID}}, &result); err != nil {
 		return run{}, err
 	}
 	id, err := verifiedRun(result.Run, e.TrainingRun)
@@ -185,10 +164,30 @@ func (c *Client) checkArtifact(ctx context.Context, target *url.URL, expected []
 			return false, err
 		}
 		if !bytes.Equal(actual, expected) {
-			return false, errors.New("MLflow evaluation artifact conflicts with verified results")
+			return false, errors.New("MLflow artifact conflicts with verified bytes")
 		}
 		return true, nil
 	default:
-		return false, fmt.Errorf("MLflow evaluation artifact read returned HTTP %d", res.StatusCode)
+		return false, fmt.Errorf("MLflow artifact read returned HTTP %d", res.StatusCode)
 	}
+}
+
+func (c *Client) writeArtifact(ctx context.Context, target *url.URL, data []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("MLflow artifact upload returned HTTP %d", res.StatusCode)
+	}
+	if found, err := c.checkArtifact(ctx, target, data); err != nil || !found {
+		return errors.Join(errors.New("MLflow artifact readback incomplete"), err)
+	}
+	return nil
 }

@@ -76,14 +76,8 @@ func verifiedRun(r run, expected TrainingRun) (string, error) {
 	if !runID.MatchString(r.Info.ID) || r.Info.Lifecycle != "active" {
 		return "", errors.New("MLflow returned an invalid or deleted training run")
 	}
-	found := make(map[string]string, len(r.Data.Tags))
-	for _, item := range r.Data.Tags {
-		found[item.Key] = item.Value
-	}
-	for _, item := range expected.tags() {
-		if found[item.Key] != item.Value {
-			return "", errors.New("MLflow run provenance does not match the training job")
-		}
+	if !tagsMatch(r.Data.Tags, expected.tags()) {
+		return "", errors.New("MLflow run provenance does not match the training job")
 	}
 	return r.Info.ID, nil
 }
@@ -96,7 +90,7 @@ func (c *Client) Find(ctx context.Context, job TrainingRun) (string, error) {
 		Runs []run  `json:"runs"`
 		Next string `json:"next_page_token"`
 	}
-	err := c.post(ctx, "search", map[string]any{
+	err := c.post(ctx, "runs/search", map[string]any{
 		"experiment_ids": []string{c.experiment},
 		"filter":         "tags.`" + jobTag + "` = '" + job.JobID + "'",
 		"run_view_type":  "ALL",
@@ -118,7 +112,7 @@ func (c *Client) Create(ctx context.Context, job TrainingRun) (string, error) {
 	var result struct {
 		Run run `json:"run"`
 	}
-	err := c.post(ctx, "create", map[string]any{
+	err := c.post(ctx, "runs/create", map[string]any{
 		"experiment_id": c.experiment, "start_time": job.CreatedAt.UnixMilli(),
 		"run_name": "Gridhelm CPU LoRA " + job.JobID, "tags": job.tags(),
 	}, &result)
@@ -133,12 +127,31 @@ func (c *Client) post(ctx context.Context, action string, body any, result any) 
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath("api/2.0/mlflow/runs", action).String(), bytes.NewReader(content))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath("api/2.0/mlflow", action).String(), bytes.NewReader(content))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return c.readJSON(req, action, result)
+}
+
+func (c *Client) get(ctx context.Context, action string, query url.Values, result any) error {
+	target := c.base.JoinPath("api/2.0/mlflow", action)
+	target.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return err
+	}
+	return c.readJSON(req, action, result)
+}
+
+type apiStatusError struct {
+	action string
+	code   int
+}
+
+func (e *apiStatusError) Error() string {
+	return fmt.Sprintf("MLflow %s returned HTTP %d", e.action, e.code)
 }
 
 func (c *Client) readJSON(req *http.Request, action string, result any) error {
@@ -148,7 +161,7 @@ func (c *Client) readJSON(req *http.Request, action string, result any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("MLflow %s returned HTTP %d", action, res.StatusCode)
+		return &apiStatusError{action, res.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 128<<10)).Decode(result)
 }

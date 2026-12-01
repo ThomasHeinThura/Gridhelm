@@ -403,6 +403,15 @@ existing pair. A cancelled job does not stage an adapter. No external
 tracking call runs inside this transaction. The qualified local worker test
 compares the files byte for byte and verifies the threshold and replay gates.
 
+Candidate registration requires a succeeded job, passing evaluation, durable
+adapter and verified MLflow evidence. The controller uploads and reads back
+both PEFT files under the attempt directory of the existing tracked run.
+It verifies one job-specific registered model and exact version by run,
+source and provenance. The model version creation claim persists before the
+request, so a lost response triggers readback instead of a second create.
+If readback cannot find the first result, registration stays pending. A
+registered version identifies its adapter bundle and does not publish a route.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.
