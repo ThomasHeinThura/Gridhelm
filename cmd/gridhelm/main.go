@@ -26,7 +26,7 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
-	const usage = "Usage: gridhelm nodes [--json] | preview NAME --node NODE | deploy NAME --node NODE | status NAME | stop NAME | stage ALIAS --deployment NAME | publish ALIAS --deployment NAME | route ALIAS | unstage ALIAS [--server URL] | keys {issue,list,revoke} PROJECT | downloads {list,start,status,cancel} | datasets {register,list,status,split} PROJECT | training {submit,list,status,cancel,resume} PROJECT"
+	const usage = "Usage: gridhelm nodes [--json] | preview NAME --node NODE | deploy NAME --node NODE | status NAME | stop NAME | stage ALIAS --deployment NAME | publish ALIAS --deployment NAME | route ALIAS | unstage ALIAS [--server URL] | keys {issue,list,revoke} PROJECT | downloads {list,start,status,cancel} | datasets {register,list,status,split} PROJECT | training {submit,list,status,cancel,resume,deploy} PROJECT"
 	if len(args) > 0 {
 		switch args[0] {
 		case "keys":

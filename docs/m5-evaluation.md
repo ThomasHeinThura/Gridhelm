@@ -59,6 +59,22 @@ version refers to the PEFT adapter bundle for the pinned base. Below-threshold
 evaluations keep their scores without creating a candidate. M5.8 qualifies
 private serving, stable alias promotion and rollback.
 
+### Private candidate serving
+
+A signed-in operator who manages the project can start the exact registered
+candidate on its original worker.
+
+```sh
+gridhelm training deploy PROJECT JOB_ID --name CANDIDATE_DEPLOYMENT
+gridhelm status CANDIDATE_DEPLOYMENT
+```
+
+The worker needs the updated enrolled agent, intact training volume, pinned
+base cache, and a free 6 GiB reservation. When ready, the loopback endpoint
+lists the trained model as `gridhelm-adapter` alongside the base. Use the
+adapter ID when probing it. The normal `gridhelm stop` command stops the
+private deployment. [vLLM static LoRA](https://docs.vllm.ai/en/stable/features/lora/)
+
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).
 

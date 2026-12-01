@@ -412,6 +412,18 @@ request, so a lost response triggers readback instead of a second create.
 If readback cannot find the first result, registration stays pending. A
 registered version identifies its adapter bundle and does not publish a route.
 
+The Sol-led serving review selected static LoRA in the pinned vLLM CPU image.
+The local probe served the expected base and adapter model IDs and reproduced
+the scoring distinction. Merging weights would introduce a second large
+derived model with its own verification, and standalone PEFT serving would
+add another serving runtime. A signed-in project manager with the operator
+role can place an always-on private candidate on the worker that owns the
+attempt. The controller checks the registered attempt and staged artifact.
+The worker checks the pinned cache and both adapter digests and mounts the
+adapter read-only. Its readiness report binds the exact attempt and digests
+to a container that lists the base and adapter. Existing unscoped publication
+and staging cannot accept a private candidate.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

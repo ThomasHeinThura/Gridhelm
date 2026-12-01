@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
+	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -73,6 +74,43 @@ func trainingEndpoints(mux *http.ServeMux, db store.Store, guard func(projectEnd
 	} {
 		mux.HandleFunc(pattern, handle)
 	}
+	mux.HandleFunc("POST /v1/projects/{project}/training-jobs/{id}/deploy", guard(func(w http.ResponseWriter, r *http.Request, actor store.Actor) {
+		id := r.PathValue("id")
+		if !store.DownloadID.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		var req struct {
+			Name string `json:"name"`
+		}
+		media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || media != "application/json" {
+			http.Error(w, "expected application/json", http.StatusUnsupportedMediaType)
+			return
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		dec.DisallowUnknownFields()
+		if dec.Decode(&req) != nil || dec.Decode(&struct{}{}) != io.EOF || !store.DeploymentName.MatchString(req.Name) {
+			http.Error(w, "invalid candidate deployment name", http.StatusBadRequest)
+			return
+		}
+		d, err := db.PlaceCandidate(r.Context(), r.PathValue("project"), actor, id, req.Name)
+		if err != nil {
+			switch {
+			case errors.Is(err, store.ErrForbidden):
+				http.Error(w, "project operator access required", http.StatusForbidden)
+			case errors.Is(err, store.ErrTrainingCandidate), errors.Is(err, store.ErrConflict), errors.Is(err, docker.ErrCapacity):
+				http.Error(w, err.Error(), http.StatusConflict)
+			default:
+				http.Error(w, "candidate deployment unavailable", http.StatusServiceUnavailable)
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Location", "/v1/deployments/"+d.Name)
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(d)
+	}))
 }
 
 func trainingError(w http.ResponseWriter, r *http.Request, err error) bool {

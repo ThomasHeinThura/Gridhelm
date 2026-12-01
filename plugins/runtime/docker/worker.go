@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
@@ -176,7 +177,7 @@ func verifyCache() error {
 	return nil
 }
 
-func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk int64) (state, endpoint string, err error) {
+func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk int64, trainer *TrainingRunner) (state, endpoint string, err error) {
 	if !uuid.MatchString(d.Id) {
 		return "failed", "", errors.New("invalid deployment ID")
 	}
@@ -221,6 +222,21 @@ func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk in
 	if w.Revision == vllm.Revision && d.MemoryBytes < vllm.MemoryMin {
 		return "failed", "", errors.New("vLLM requires 6144 MiB container memory")
 	}
+	if a := d.Adapter; a != nil {
+		if w.Revision != vllm.Revision || d.Mode != "always" || trainer == nil || !uuid.MatchString(a.AttemptId) ||
+			!trainerDigest.MatchString(a.AdapterSha256) || !trainerDigest.MatchString(a.ConfigSha256) {
+			return "failed", "", errors.New("invalid candidate serving assignment")
+		}
+		if _, err := dataset.ReadAdapterFiles(trainer.root, a.AttemptId+"/adapter", a.ConfigSha256, a.AdapterSha256); err != nil {
+			return "failed", "", errors.New("candidate adapter verification failed")
+		}
+		if id != "" {
+			got, err := command(ctx, "inspect", "--format", `{{index .Config.Labels "gridhelm.adapter"}}`, id)
+			if err != nil || got != a.AttemptId+"/"+a.ConfigSha256+"/"+a.AdapterSha256 {
+				return "failed", "", errors.New("running container has different adapter identity")
+			}
+		}
+	}
 	if id == "" {
 		finished, err := w.finishDownload(false)
 		if err != nil {
@@ -261,7 +277,13 @@ func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk in
 			if need, err := vllmCache(cache, true); err != nil || need != 0 {
 				return "failed", "", errors.New("vLLM artifact verification failed")
 			}
-			args = append(args, vllm.Args()...)
+			if a := d.Adapter; a != nil {
+				args = append(args, "--label", "gridhelm.adapter="+a.AttemptId+"/"+a.ConfigSha256+"/"+a.AdapterSha256,
+					"--mount", "type=volume,src="+trainer.volume+",dst=/adapter,volume-subpath="+a.AttemptId+"/adapter,readonly")
+				args = append(args, vllm.AdapterArgs()...)
+			} else {
+				args = append(args, vllm.Args()...)
+			}
 		} else {
 			if err := verifyCache(); err != nil {
 				return "failed", "", err
@@ -296,7 +318,7 @@ func (w *Worker) Apply(ctx context.Context, d *pb.DesiredContainer, mem, disk in
 	}
 	base := "http://" + name + ":11434"
 	if w.Revision == vllm.Revision {
-		if vllmReady(ctx, base) {
+		if vllmReady(ctx, base, d.Adapter != nil) {
 			return "ready", "http://" + addr, nil
 		}
 		return "starting", "", nil

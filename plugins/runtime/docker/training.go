@@ -133,7 +133,7 @@ func (t *TrainingRunner) Readiness() *pb.TrainingReadiness {
 	}
 	return &pb.TrainingReadiness{ArtifactDiskBytes: int64(stat.Bavail) * int64(stat.Bsize),
 		StagedAttemptId: t.staged, StagedTrainSha256: t.stagedHash,
-		SupportsEvaluation: true, StagedTestSha256: t.stagedTestHash, SupportsAdapterExport: true}
+		SupportsEvaluation: true, StagedTestSha256: t.stagedTestHash, SupportsAdapterExport: true, SupportsLoraServing: true}
 }
 
 func ValidTrainingEvaluation(e *pb.TrainingEvaluation) bool {

@@ -33,6 +33,15 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 			return nil, err
 		}
 	}
+	if a := r.DeploymentAdapter; a != nil {
+		if s.Authorize == nil {
+			return nil, status.Error(codes.PermissionDenied, "adapter serving requires an enrolled worker")
+		}
+		if r.DeploymentId == "" || r.State != "ready" || !r.GetTrainingReadiness().GetSupportsLoraServing() ||
+			!workID.MatchString(a.AttemptId) || !trainingDigest.MatchString(a.AdapterSha256) || !trainingDigest.MatchString(a.ConfigSha256) {
+			return nil, status.Error(codes.InvalidArgument, "invalid adapter serving observation")
+		}
+	}
 	if r.TrainingReadiness != nil || r.TrainingStopped != nil {
 		if s.Authorize == nil {
 			return nil, status.Error(codes.PermissionDenied, "training requires an enrolled worker")

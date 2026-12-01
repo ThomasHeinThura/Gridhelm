@@ -2,13 +2,14 @@
 package vllm
 
 const (
-	Profile         = "qwen3-0.6b-vllm-cpu"
-	Image           = "vllm/vllm-openai-cpu@sha256:b520027f79d524e7254b7cb652efbf8f8e05fa792df650c3f3e382a708f889f9"
-	Commit          = "c1899de289a04d12100db370d81485cdf75e47ca"
-	Revision        = Image + "/" + Commit + "/cpu-v1"
-	Directory       = "qwen-vllm"
-	BaseURL         = "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/" + Commit + "/"
-	MemoryMin int64 = 6 << 30
+	Profile            = "qwen3-0.6b-vllm-cpu"
+	Image              = "vllm/vllm-openai-cpu@sha256:b520027f79d524e7254b7cb652efbf8f8e05fa792df650c3f3e382a708f889f9"
+	Commit             = "c1899de289a04d12100db370d81485cdf75e47ca"
+	Revision           = Image + "/" + Commit + "/cpu-v1"
+	Directory          = "qwen-vllm"
+	AdapterModel       = "gridhelm-adapter"
+	BaseURL            = "https://huggingface.co/Qwen/Qwen3-0.6B/resolve/" + Commit + "/"
+	MemoryMin    int64 = 6 << 30
 )
 
 type Artifact struct {
@@ -31,4 +32,8 @@ func Args() []string {
 	return []string{"--shm-size", "512m", "-e", "HF_HUB_OFFLINE=1", "-e", "VLLM_CPU_OMP_THREADS_BIND=auto", "-e", "VLLM_CPU_NUM_OF_RESERVED_CPU=1", Image,
 		"/cache/" + Directory, "--served-model-name", "qwen3:0.6b", "--host", "0.0.0.0", "--port", "11434", "--dtype", "bfloat16",
 		"--kv-cache-memory-bytes", "134217728", "--max-model-len", "512", "--max-num-seqs", "2", "--enforce-eager", "--enable-auto-tool-choice", "--tool-call-parser", "hermes"}
+}
+
+func AdapterArgs() []string {
+	return append(Args(), "--enable-lora", "--max-loras", "1", "--max-lora-rank", "8", "--lora-modules", AdapterModel+"=/adapter")
 }

@@ -58,6 +58,7 @@ message WorkerSample {
   optional bool cache_complete = 16;
   TrainingReadiness training_readiness = 17;
   TrainingStopped training_stopped = 18;
+  DeploymentAdapter deployment_adapter = 19;
 }
 message DesiredContainer {
   string id = 1;
@@ -76,6 +77,13 @@ message DesiredContainer {
   DesiredDownload download = 14;
   bool cache_only = 15;
   DesiredTraining training = 16;
+  DeploymentAdapter adapter = 17;
+}
+
+message DeploymentAdapter {
+  string attempt_id = 1;
+  string config_sha256 = 2;
+  string adapter_sha256 = 3;
 }
 
 // Present only for an enrolled worker with a provisioned CPU trainer.
@@ -86,6 +94,7 @@ message TrainingReadiness {
   bool supports_evaluation = 4;
   string staged_test_sha256 = 5;
   bool supports_adapter_export = 6;
+  bool supports_lora_serving = 7;
 }
 
 // An enrolled worker confirms that this exact attempt is no longer running.

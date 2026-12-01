@@ -14,7 +14,7 @@ import (
 )
 
 func trainingCommand(args []string, out io.Writer) error {
-	const usage = "usage: gridhelm training {list PROJECT | status PROJECT ID | cancel PROJECT ID | submit PROJECT DATASET_ID --key KEY [--evaluate] | resume PROJECT JOB_ID --checkpoint SHA256 --key KEY}"
+	const usage = "usage: gridhelm training {list PROJECT | status PROJECT ID | cancel PROJECT ID | submit PROJECT DATASET_ID --key KEY [--evaluate] | resume PROJECT JOB_ID --checkpoint SHA256 --key KEY | deploy PROJECT JOB_ID --name DEPLOYMENT}"
 	if len(args) < 2 || !store.DeploymentName.MatchString(args[1]) {
 		return errors.New(usage)
 	}
@@ -34,6 +34,16 @@ func trainingCommand(args []string, out io.Writer) error {
 		if args[0] == "cancel" {
 			method = http.MethodDelete
 		}
+	case "deploy":
+		if len(args) != 5 || !store.DownloadID.MatchString(args[2]) || args[3] != "--name" || !store.DeploymentName.MatchString(args[4]) {
+			return errors.New(usage)
+		}
+		path += "/" + args[2] + "/deploy"
+		payload, err := json.Marshal(map[string]string{"name": args[4]})
+		if err != nil {
+			return err
+		}
+		method, contentType, body = http.MethodPost, "application/json", bytes.NewReader(payload)
 	case "submit", "resume":
 		if len(args) < 3 || !store.DownloadID.MatchString(args[2]) {
 			return errors.New(usage)

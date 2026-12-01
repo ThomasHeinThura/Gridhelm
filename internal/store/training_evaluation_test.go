@@ -153,5 +153,65 @@ func TestManagedEvaluationRequiresHeldOutSplit(t *testing.T) {
 			!cancel && (err != nil || string(files.Weights) != string(weights)) {
 			t.Fatalf("incorrect persistent adapter cancel=%t: %v", cancel, err)
 		}
+		if !cancel {
+			if _, err := db.Pool.Exec(ctx, "UPDATE training_jobs SET mlflow_run_id=$2 WHERE id=$1", next.ID, strings.Repeat("a", 32)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Pool.Exec(ctx, "UPDATE training_attempts SET mlflow_evaluation_logged_at=now(),mlflow_model_version='1' WHERE id=$1", attempt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := db.PlaceCandidate(ctx, "alpha", actor, job.ID, "candidate"); !errors.Is(err, ErrForbidden) {
+		t.Fatal("project manager without operator role admitted", err)
+	}
+	if _, err := db.Pool.Exec(ctx, "INSERT INTO portal_roles VALUES ('issuer','manager','operator')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PlaceCandidate(ctx, "beta", actor, job.ID, "candidate"); !errors.Is(err, ErrForbidden) {
+		t.Fatal("other project admitted", err)
+	}
+	if _, err := db.PlaceCandidate(ctx, "alpha", actor, job.ID, "candidate"); !errors.Is(err, ErrTrainingCandidate) {
+		t.Fatal("below-threshold candidate admitted", err)
+	}
+	var candidateJob string
+	if err := db.Pool.QueryRow(ctx, "SELECT id::text FROM training_jobs WHERE idempotency_key='export-false'").Scan(&candidateJob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.PlaceCandidate(ctx, "alpha", actor, candidateJob, "candidate"); !errors.Is(err, docker.ErrCapacity) {
+		t.Fatal("candidate admitted to old worker", err)
+	}
+	worker.TrainingStopped = nil
+	worker.TrainingReadiness.SupportsLoraServing = true
+	if _, err := db.SyncDocker(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	deployment, err := db.PlaceCandidate(ctx, "alpha", actor, candidateJob, "candidate")
+	if err != nil || deployment.CandidateAttempt == "" {
+		t.Fatal("registered candidate not admitted", deployment, err)
+	}
+	desired, err = db.SyncDocker(ctx, worker)
+	if err != nil || desired.GetAdapter().GetAttemptId() != deployment.CandidateAttempt || !desired.CacheOnly {
+		t.Fatal("incomplete candidate assignment", desired, err)
+	}
+	worker.DeploymentId, worker.State, worker.Endpoint = deployment.ID, "ready", "http://127.0.0.1:11434"
+	if _, err := db.SyncDocker(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := db.Status(ctx, deployment.Name); err != nil || status.State != "failed" || status.Endpoint != "" {
+		t.Fatal("unattested candidate reported ready", status, err)
+	}
+	worker.DeploymentAdapter = desired.Adapter
+	if _, err := db.SyncDocker(ctx, worker); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := db.Status(ctx, deployment.Name); err != nil || status.State != "ready" {
+		t.Fatal("attested candidate failed readiness", status, err)
+	}
+	if _, err := db.Publish(ctx, "candidate-alias", deployment.Name); !errors.Is(err, ErrConflict) {
+		t.Fatal("unscoped candidate publication allowed", err)
+	}
+	if _, err := db.Stage(ctx, "candidate-alias", deployment.Name); !errors.Is(err, ErrConflict) {
+		t.Fatal("unscoped candidate staging allowed", err)
 	}
 }

@@ -47,7 +47,8 @@ func (s Store) Publish(ctx context.Context, alias, deployment string) (Route, er
 func readyTarget(ctx context.Context, tx pgx.Tx, deployment string) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `SELECT d.id::text FROM deployments d JOIN docker_workers w ON w.node=d.node
- WHERE d.name=$1 AND NOT d.stopping AND d.state='ready' AND w.sampled_at>=clock_timestamp()-interval '30 seconds' FOR UPDATE OF d`, deployment).Scan(&id)
+ WHERE d.name=$1 AND d.candidate_attempt_id IS NULL AND NOT d.stopping AND d.state='ready'
+ AND w.sampled_at>=clock_timestamp()-interval '30 seconds' FOR UPDATE OF d`, deployment).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", fmt.Errorf("%w: a ready local deployment is required", ErrConflict)
 	}

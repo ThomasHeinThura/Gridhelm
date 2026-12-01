@@ -79,7 +79,7 @@ func installVLLM(ctx context.Context, dir string, verified func(int64)) error {
 	}
 	return nil
 }
-func vllmReady(ctx context.Context, base string) bool {
+func vllmReady(ctx context.Context, base string, adapter bool) bool {
 	req, err := http.NewRequestWithContext(ctx, "GET", base+"/v1/models", nil)
 	if err != nil {
 		return false
@@ -90,6 +90,20 @@ func vllmReady(ctx context.Context, base string) bool {
 		return false
 	}
 	defer resp.Body.Close()
-	var models struct{ Data []struct{ ID string } }
-	return resp.StatusCode == 200 && json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&models) == nil && len(models.Data) == 1 && models.Data[0].ID == Profile
+	var models struct{ Data []struct{ ID, Parent string } }
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&models) != nil {
+		return false
+	}
+	if !adapter {
+		return len(models.Data) == 1 && models.Data[0].ID == Profile
+	}
+	if len(models.Data) != 2 {
+		return false
+	}
+	var baseFound, adapterFound bool
+	for _, model := range models.Data {
+		baseFound = baseFound || model.ID == Profile
+		adapterFound = adapterFound || model.ID == vllm.AdapterModel && model.Parent == Profile
+	}
+	return baseFound && adapterFound
 }

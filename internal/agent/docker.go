@@ -75,8 +75,11 @@ func manageDocker(ctx context.Context, client pb.LocalDockerServiceClient, w *do
 					var actionErr error
 					if plan != nil {
 						call, cancel = context.WithTimeout(ctx, 25*time.Second)
-						state, endpoint, actionErr = w.Apply(call, plan, total-used, disk)
+						state, endpoint, actionErr = w.Apply(call, plan, total-used, disk, trainer)
 						cancel()
+						if state == "ready" {
+							report.DeploymentAdapter = plan.Adapter
+						}
 						if desired.Mode == "on-demand" && !desired.Stop && plan.Stop && state == "stopped" {
 							state = "idle"
 						}
