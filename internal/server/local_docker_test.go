@@ -51,7 +51,7 @@ func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
 	id := "00000000-0000-0000-0000-000000000001"
 	input := []byte("{\"prompt\":\"fixture\",\"response\":\"answer\"}\n")
 	work := &pb.DesiredTraining{DatasetId: id, TrainSha256: fmt.Sprintf("%x", sha256.Sum256(input))}
-	if _, err := service.readTrainingSplit(work); status.Code(err) != codes.Unavailable {
+	if _, err := service.readTrainingSplit(work.DatasetId, "train", work.TrainSha256, store.CPUTrainingSplitMaxBytes); status.Code(err) != codes.Unavailable {
 		t.Fatal("missing split", err)
 	}
 	dir := filepath.Join(root, "version-"+id)
@@ -62,7 +62,7 @@ func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
 	if err := os.WriteFile(path, input, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := service.readTrainingSplit(work); err != nil || !bytes.Equal(input, data) {
+	if data, err := service.readTrainingSplit(work.DatasetId, "train", work.TrainSha256, store.CPUTrainingSplitMaxBytes); err != nil || !bytes.Equal(input, data) {
 		t.Fatal("verified split was not returned", err)
 	}
 	corrupt := bytes.Clone(input)
@@ -71,7 +71,7 @@ func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
 		if err := os.WriteFile(path, invalid, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if data, err := service.readTrainingSplit(work); status.Code(err) != codes.DataLoss || data != nil {
+		if data, err := service.readTrainingSplit(work.DatasetId, "train", work.TrainSha256, store.CPUTrainingSplitMaxBytes); status.Code(err) != codes.DataLoss || data != nil {
 			t.Fatal("unverified input sent", err)
 		}
 	}

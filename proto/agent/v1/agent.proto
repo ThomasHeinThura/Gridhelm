@@ -83,6 +83,8 @@ message TrainingReadiness {
   int64 artifact_disk_bytes = 1;
   string staged_attempt_id = 2;
   string staged_train_sha256 = 3;
+  bool supports_evaluation = 4;
+  string staged_test_sha256 = 5;
 }
 
 // An enrolled worker confirms that this exact attempt is no longer running.
@@ -92,6 +94,18 @@ message TrainingStopped {
   string adapter_sha256 = 3;
   string config_sha256 = 4;
   string checkpoint_sha256 = 5;
+  TrainingEvaluation evaluation = 6;
+}
+
+message TrainingEvaluation {
+  string test_sha256 = 1;
+  string report_sha256 = 2;
+  int32 samples = 3;
+  int32 base_exact_matches = 4;
+  int32 candidate_exact_matches = 5;
+  int64 base_mean_latency_ns = 6;
+  int64 candidate_mean_latency_ns = 7;
+  bool promotable = 8;
 }
 
 message DesiredTraining {
@@ -108,6 +122,8 @@ message DesiredTraining {
   bytes train_split = 10;
   string resume_attempt_id = 11;
   string resume_checkpoint_sha256 = 12;
+  string test_sha256 = 13;
+  bytes test_split = 14;
 }
 
 message DownloadObservation {

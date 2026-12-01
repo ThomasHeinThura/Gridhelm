@@ -85,7 +85,7 @@ func trainingError(w http.ResponseWriter, r *http.Request, err error) bool {
 		http.NotFound(w, r)
 	case errors.Is(err, store.ErrTrainingRequest), errors.Is(err, store.ErrTrainingResumeRequest):
 		http.Error(w, err.Error(), http.StatusBadRequest)
-	case errors.Is(err, store.ErrTrainingDataset):
+	case errors.Is(err, store.ErrTrainingDataset), errors.Is(err, store.ErrEvaluationDataset):
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 	case errors.Is(err, store.ErrConflict):
 		http.Error(w, "idempotency key already used for different training input", http.StatusConflict)

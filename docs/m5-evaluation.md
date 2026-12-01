@@ -21,9 +21,23 @@ python3 workers/train/evaluation_report.py \
 ```
 
 The verifier checks the split, policy and saved summary. The command returns
-nonzero when the candidate is below the metric threshold. This local check
-evaluates the report. Linking the result to a managed run and requiring an
-attested result in registry and publication operations are still M5.7 work.
+nonzero when the candidate is below the metric threshold.
+
+## Managed evaluation
+
+Submit with `gridhelm training submit PROJECT DATASET_ID --key KEY --evaluate`
+or choose **Evaluate on the held-out split** in the project portal. The job
+requires four training rows and two held-out rows. The locally enrolled Docker
+trainer loads the adapter in a fresh process after training. It verifies the
+saved evaluation against the test data, pinned base and both adapter digests.
+The worker checks the report file digest before acknowledging success.
+
+`gridhelm training status PROJECT JOB_ID` shows the frozen test digest, aggregate
+metrics and report digest. A completed evaluation can miss the threshold.
+The detailed report is stored in `evaluation.json` in the worker's private
+attempt directory. An installation operator can recompute it with the command
+above using the exact registered test bytes. MLflow metric and artifact linkage,
+registry and publication enforcement remain M5.7 work.
 
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).

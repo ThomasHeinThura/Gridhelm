@@ -370,6 +370,20 @@ reconciled by readback. A resumed attempt retains the same run ID, and the
 trainer stays offline. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
 The [CPU LoRA report](m5-cpu-lora.md) records the recipe and measurements.
 
+The managed evaluated recipe `qwen3-0.6b-cpu-lora-eval-v1` freezes the test
+digest alongside the training digest at admission. The Sol-led review compared
+updating the existing recipe, assigning eligibility by job creation time, and
+using an opt-in recipe. An opt-in recipe preserves existing job and replay
+semantics for datasets of any valid test size. Only workers advertising this
+capability can claim it. Reconnect and checkpoint resume keep both digests.
+The worker verifies and stages the test bytes, then reloads the saved adapter
+in a fresh process under the existing offline trainer limits. The detailed
+report stays in the private attempt directory. The controller stores only its
+digest and the recomputed counts, timing and threshold decision. A threshold
+miss remains a completed evaluation. PostgreSQL tests verify mixed agent
+compatibility and evidence replay, and an enrolled worker exercises both
+threshold outcomes through the CLI.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
+	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -42,6 +43,8 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		stagedID, stagedDigest := ready.GetStagedAttemptId(), ready.GetStagedTrainSha256()
 		if ready.GetArtifactDiskBytes() < 0 ||
 			(stagedID != "" || stagedDigest != "") && (!workID.MatchString(stagedID) || !trainingDigest.MatchString(stagedDigest)) ||
+			ready.GetStagedTestSha256() != "" && (!ready.GetSupportsEvaluation() || stagedID == "" ||
+				!trainingDigest.MatchString(ready.GetStagedTestSha256())) ||
 			r.TrainingStopped != nil && (!validTrainingStop(r.TrainingStopped) || r.DeploymentId != "" || r.Download != nil) {
 			return nil, status.Error(codes.InvalidArgument, "invalid training observation")
 		}
@@ -109,9 +112,17 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	}
 	work := desired.Training
 	ready := r.TrainingReadiness
-	if work != nil && !work.Cancel &&
-		(ready.GetStagedAttemptId() != work.AttemptId || ready.GetStagedTrainSha256() != work.TrainSha256) {
-		work.TrainSplit, err = s.readTrainingSplit(work)
+	if work != nil && !work.Cancel {
+		sameAttempt := ready.GetStagedAttemptId() == work.AttemptId
+		if !sameAttempt || ready.GetStagedTrainSha256() != work.TrainSha256 {
+			work.TrainSplit, err = s.readTrainingSplit(work.DatasetId, "train", work.TrainSha256, store.CPUTrainingSplitMaxBytes)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if work.TestSha256 != "" && (!sameAttempt || ready.GetStagedTestSha256() != work.TestSha256) {
+			work.TestSplit, err = s.readTrainingSplit(work.DatasetId, "test", work.TestSha256, docker.CPUEvaluationSplitMax)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -126,20 +137,21 @@ func validTrainingStop(stop *pb.TrainingStopped) bool {
 	}
 	switch stop.Outcome {
 	case "succeeded":
-		return stop.CheckpointSha256 == "" && trainingDigest.MatchString(stop.AdapterSha256) && trainingDigest.MatchString(stop.ConfigSha256)
+		return stop.CheckpointSha256 == "" && trainingDigest.MatchString(stop.AdapterSha256) && trainingDigest.MatchString(stop.ConfigSha256) &&
+			(stop.Evaluation == nil || docker.ValidTrainingEvaluation(stop.Evaluation))
 	case "", "cancelled", "failed":
-		return stop.AdapterSha256 == "" && stop.ConfigSha256 == ""
+		return stop.AdapterSha256 == "" && stop.ConfigSha256 == "" && stop.Evaluation == nil
 	default:
 		return false
 	}
 }
 
-func (s LocalDocker) readTrainingSplit(work *pb.DesiredTraining) ([]byte, error) {
+func (s LocalDocker) readTrainingSplit(datasetID, split, digest string, limit int64) ([]byte, error) {
 	const unavailable = "training split unavailable"
 	if s.TrainingArtifacts == nil {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}
-	f, err := s.TrainingArtifacts.Split(work.DatasetId, "train")
+	f, err := s.TrainingArtifacts.Split(datasetID, split)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}
@@ -148,12 +160,12 @@ func (s LocalDocker) readTrainingSplit(work *pb.DesiredTraining) ([]byte, error)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, store.CPUTrainingSplitMaxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}
 	sum := sha256.Sum256(data)
-	if len(data) == 0 || len(data) > store.CPUTrainingSplitMaxBytes || hex.EncodeToString(sum[:]) != work.TrainSha256 {
+	if len(data) == 0 || int64(len(data)) > limit || hex.EncodeToString(sum[:]) != digest {
 		return nil, status.Error(codes.DataLoss, "training split failed verification")
 	}
 	return data, nil

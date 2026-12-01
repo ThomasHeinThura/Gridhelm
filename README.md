@@ -87,6 +87,12 @@ training job. For a cancelled job with a verified checkpoint, use the digest
 from `training status` or choose **Resume from checkpoint** in the portal.
 Gridhelm queues a new attempt on the worker that owns the checkpoint.
 
+Select **Evaluate on the held-out split** or add `--evaluate` to the submit
+command to run the evaluated recipe. It requires exactly two registered test
+rows in at most 16 KiB. The completed job shows base and candidate match counts,
+mean latency, and the threshold decision. The worker keeps the detailed report
+in its private training volume. [Evaluation and verification](docs/m5-evaluation.md)
+
 ## Run the complete MacBook test stack
 
 Use the native Linux/arm64 OrbStack daemon on an Apple Silicon MacBook. From the repository root run:

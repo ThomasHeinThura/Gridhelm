@@ -30,7 +30,7 @@ test('project manager registers splits and queues training while a viewer can in
       '{"prompt":"sixth","response":"F"}\n',
   );
   const validation = Buffer.from('{"prompt":"second","response":"B"}\n');
-  const heldOut = Buffer.from('{"prompt":"third","response":"C"}');
+  const heldOut = Buffer.from('{"prompt":"third","response":"C"}\n{"prompt":"seventh","response":"G"}\n');
   const file = (name: string, buffer: Buffer) => ({
     name,
     mimeType: 'application/x-ndjson',
@@ -78,6 +78,9 @@ test('project manager registers splits and queues training while a viewer can in
 
   const trainingJobs = page.getByRole('region', { name: 'Training jobs' });
   await trainingJobs.getByLabel('CPU LoRA dataset version').selectOption(version.id);
+  const evaluate = trainingJobs.getByRole('checkbox', { name: 'Evaluate on the held-out split' });
+  await evaluate.press('Space');
+  await expect(evaluate).toBeChecked();
   const queued = page.waitForResponse(
     (r) => r.url().endsWith('/training-jobs') && r.request().method() === 'POST',
   );
@@ -85,10 +88,14 @@ test('project manager registers splits and queues training while a viewer can in
   const queuedResponse = await queued;
   expect(queuedResponse.status()).toBe(202);
   const job = await queuedResponse.json();
-  expect(job).toMatchObject({ dataset_id: version.id, state: 'queued', train_sha256: version.splits.train.sha256 });
+  expect(job).toMatchObject({
+    dataset_id: version.id, state: 'queued', recipe: 'qwen3-0.6b-cpu-lora-eval-v1',
+    train_sha256: version.splits.train.sha256, test_sha256: version.splits.test.sha256,
+  });
   await page.reload();
   await page.getByLabel('Project', { exact: true }).selectOption(project!);
   await trainingJobs.getByText(name + ' · queued', { exact: true }).click();
+  await expect(trainingJobs.getByText('Evaluation pending.')).toBeVisible();
   await trainingJobs.getByRole('button', { name: 'Cancel queued job' }).press('Enter');
   await expect(trainingJobs.getByText(name + ' · cancelled', { exact: true })).toBeVisible();
 
@@ -123,7 +130,7 @@ test('project manager registers splits and queues training while a viewer can in
           fetch(base + project + '/training-jobs', {
             method: 'POST',
             headers: { 'X-Gridhelm-Portal': '1', 'Content-Type': 'application/json' },
-            body: JSON.stringify({ dataset_id: id, recipe: 'qwen3-0.6b-cpu-lora-v1', idempotency_key: 'viewer-denied' }),
+            body: JSON.stringify({ dataset_id: id, recipe: 'qwen3-0.6b-cpu-lora-eval-v1', idempotency_key: 'viewer-denied' }),
           }),
           fetch(base + project + '/training-jobs/' + jobID, {
             method: 'DELETE',

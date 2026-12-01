@@ -15,11 +15,13 @@ import (
 
 const (
 	CPUTrainingRecipe        = docker.CPUTrainingRecipe
+	CPUEvaluationRecipe      = docker.CPUEvaluationRecipe
 	CPUTrainingSplitMaxBytes = docker.CPUTrainingSplitMax
 )
 
 var ErrTrainingRequest = errors.New("training requires a valid dataset version, CPU LoRA recipe and idempotency key")
 var ErrTrainingDataset = errors.New("the CPU LoRA training split must contain four rows and fit in 1 MiB")
+var ErrEvaluationDataset = errors.New("the CPU LoRA evaluation test split must contain two rows and fit in 16 KiB")
 
 type TrainingRequest struct {
 	DatasetID string `json:"dataset_id"`
@@ -28,29 +30,44 @@ type TrainingRequest struct {
 }
 
 type TrainingJob struct {
-	ID               string    `json:"id"`
-	Project          string    `json:"project"`
-	DatasetID        string    `json:"dataset_id"`
-	Recipe           string    `json:"recipe"`
-	BaseRevision     string    `json:"base_revision"`
-	MLflowRunID      string    `json:"mlflow_run_id,omitempty"`
-	AttemptID        string    `json:"attempt_id,omitempty"`
-	CheckpointSHA256 string    `json:"checkpoint_sha256,omitempty"`
-	TrainSHA256      string    `json:"train_sha256"`
-	State            string    `json:"state"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string              `json:"id"`
+	Project          string              `json:"project"`
+	DatasetID        string              `json:"dataset_id"`
+	Recipe           string              `json:"recipe"`
+	BaseRevision     string              `json:"base_revision"`
+	MLflowRunID      string              `json:"mlflow_run_id,omitempty"`
+	AttemptID        string              `json:"attempt_id,omitempty"`
+	CheckpointSHA256 string              `json:"checkpoint_sha256,omitempty"`
+	TrainSHA256      string              `json:"train_sha256"`
+	TestSHA256       string              `json:"test_sha256,omitempty"`
+	Evaluation       *TrainingEvaluation `json:"evaluation,omitempty"`
+	State            string              `json:"state"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
+}
+
+type TrainingEvaluation struct {
+	TestSHA256             string `json:"test_sha256"`
+	ReportSHA256           string `json:"report_sha256"`
+	Samples                int32  `json:"samples"`
+	BaseExactMatches       int32  `json:"base_exact_matches"`
+	CandidateExactMatches  int32  `json:"candidate_exact_matches"`
+	BaseMeanLatencyNS      int64  `json:"base_mean_latency_ns"`
+	CandidateMeanLatencyNS int64  `json:"candidate_mean_latency_ns"`
+	Promotable             bool   `json:"promotable"`
 }
 
 const latestTrainingAttempt = " FROM training_attempts WHERE job_id=training_jobs.id ORDER BY started_at DESC,id DESC LIMIT 1"
 const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,train_sha256,state,created_at,updated_at," +
 	"coalesce((SELECT id::text" + latestTrainingAttempt + "),'')," +
-	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),''),coalesce(mlflow_run_id,'')"
+	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),''),coalesce(mlflow_run_id,'')," +
+	"coalesce(test_sha256,''),(SELECT evaluation" + latestTrainingAttempt + ")"
 
 func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
 	var job TrainingJob
 	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
-		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256, &job.MLflowRunID)
+		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256, &job.MLflowRunID,
+		&job.TestSHA256, &job.Evaluation)
 	return job, err
 }
 
@@ -63,7 +80,8 @@ func (s Store) QueueTraining(ctx context.Context, project string, actor Actor, r
 	if err := projectAccess(ctx, tx, project, actor, true); err != nil {
 		return TrainingJob{}, err
 	}
-	if !DownloadID.MatchString(req.DatasetID) || !downloadKey.MatchString(req.Key) || req.Recipe != CPUTrainingRecipe {
+	if !DownloadID.MatchString(req.DatasetID) || !downloadKey.MatchString(req.Key) ||
+		req.Recipe != CPUTrainingRecipe && req.Recipe != CPUEvaluationRecipe {
 		return TrainingJob{}, ErrTrainingRequest
 	}
 	digest := sha256.Sum256([]byte(req.DatasetID + "\x00" + req.Recipe))
@@ -75,10 +93,18 @@ func (s Store) QueueTraining(ctx context.Context, project string, actor Actor, r
 	if split.Rows != 4 || split.Bytes < 1 || split.Bytes > CPUTrainingSplitMaxBytes {
 		return TrainingJob{}, ErrTrainingDataset
 	}
+	var testSHA string
+	if req.Recipe == CPUEvaluationRecipe {
+		test := d.Splits["test"]
+		if test.Rows != 2 || test.Bytes < 1 || test.Bytes > docker.CPUEvaluationSplitMax {
+			return TrainingJob{}, ErrEvaluationDataset
+		}
+		testSHA = test.SHA256
+	}
 	job, err := scanTrainingJob(tx.QueryRow(ctx, `INSERT INTO training_jobs
-		(project,dataset_id,recipe,base_revision,train_sha256,idempotency_key,request_digest,issuer,creator)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(project,idempotency_key) DO NOTHING RETURNING `+trainingFields,
-		project, req.DatasetID, req.Recipe, vllm.Commit, split.SHA256, req.Key, digest[:], actor.Issuer, actor.Subject))
+		(project,dataset_id,recipe,base_revision,train_sha256,idempotency_key,request_digest,issuer,creator,test_sha256)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,nullif($10,'')) ON CONFLICT(project,idempotency_key) DO NOTHING RETURNING `+trainingFields,
+		project, req.DatasetID, req.Recipe, vllm.Commit, split.SHA256, req.Key, digest[:], actor.Issuer, actor.Subject, testSHA))
 	if errors.Is(err, pgx.ErrNoRows) {
 		var id string
 		var stored []byte

@@ -1307,6 +1307,7 @@ label > small {
 
 .dataset-fields { display: grid; gap: .75rem; border: 0; margin: 0; padding: 0; min-width: 0; }
 .dataset-fields label { display: grid; gap: .25rem; }
+.dataset-fields .training-evaluation-choice { display: flex; align-items: center; gap: .5rem; }
 .dataset-fields input[type="file"] { max-width: 100%; }
 .dataset-fields button { justify-self: start; }
 .dataset-versions { padding: 0; list-style: none; overflow-wrap: anywhere; }

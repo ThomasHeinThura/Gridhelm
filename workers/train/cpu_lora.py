@@ -21,7 +21,7 @@ from peft import LoraConfig, PeftModel, TaskType, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
 from cpu_lora_checkpoint import restore_checkpoint, write_checkpoint
-from evaluation_report import GENERATION, POLICY, SCORER, summarize, test_records
+from evaluation_report import GENERATION, MAX_REPORT_BYTES, POLICY, SCORER, bounded_read, summarize, test_records, verify
 
 SEED = 2026
 THREADS = 4
@@ -30,6 +30,7 @@ EXAMPLES = 4
 EPOCHS = 3
 STEPS = EXAMPLES * EPOCHS
 RECIPE = "qwen3-0.6b-cpu-lora-v1"
+EVALUATED_RECIPE = "qwen3-0.6b-cpu-lora-eval-v1"
 BASE = json.loads(Path(__file__).with_name("qwen3-0.6b-cpu-pins.json").read_text())
 ADAPTER_FILES = ("adapter_config.json", "adapter_model.safetensors")
 
@@ -106,6 +107,8 @@ def train(tokenizer, model, args):
         "recipe": RECIPE, "base_revision": BASE["revision"],
         "seed": SEED, "train_sha256": args.train_sha256,
     }
+    if args.test is not None:
+        inputs.update(recipe=EVALUATED_RECIPE, test_sha256=args.test_sha256)
     losses = []
     if args.resume:
         losses = restore_checkpoint(
@@ -154,11 +157,20 @@ def train(tokenizer, model, args):
     with tempfile.TemporaryDirectory(prefix=".cpu-lora-", dir=args.adapter.parent) as stage:
         model.save_pretrained(stage, safe_serialization=True, save_embedding_layers=False)
         os.rename(stage, args.adapter)
+    digests = {name: checksum(args.adapter / name) for name in ADAPTER_FILES}
+    if args.test is not None:
+        # Reload the published adapter and pinned base in a fresh Python process.
+        os.execv(sys.executable, [
+            sys.executable, __file__, "--base", str(args.base), "--adapter", str(args.adapter),
+            "evaluate", "--test", str(args.test), "--test-sha256", args.test_sha256,
+            "--report", str(args.report), "--config-sha256", digests[ADAPTER_FILES[0]],
+            "--weights-sha256", digests[ADAPTER_FILES[1]], "--managed",
+        ])
     print(json.dumps({
         **inputs, "start_step": starting_step,
         "steps": len(losses), "loss": losses, "changed_tensors": changed,
         "trainable_parameters": sum(p.numel() for p in weights.values()),
-        "adapter": {name: checksum(args.adapter / name) for name in ADAPTER_FILES},
+        "adapter": digests,
     }))
 
 
@@ -200,15 +212,18 @@ def evaluate(tokenizer, base, args):
             started = time.perf_counter_ns()
             row[role], _ = completion(tokenizer, model, record["prompt"])
             row[role + "_latency_ns"] = time.perf_counter_ns() - started
+    adapter = dict(zip(ADAPTER_FILES, (args.config_sha256, args.weights_sha256), strict=True))
+    recipe = EVALUATED_RECIPE if args.managed else RECIPE
     report = {
         "version": 1, "scorer": SCORER, "policy": POLICY, "generation": GENERATION,
-        "test_sha256": args.test_sha256, "recipe": RECIPE, "base_revision": BASE["revision"], "rows": rows,
-        "adapter": dict(zip(ADAPTER_FILES, (args.config_sha256, args.weights_sha256), strict=True)),
+        "test_sha256": args.test_sha256, "recipe": recipe, "base_revision": BASE["revision"], "rows": rows,
+        "adapter": adapter,
         "summary": summarize(rows, records),
     }
     with tempfile.TemporaryDirectory(prefix=".evaluation-", dir=args.report.parent) as stage:
         path = Path(stage) / "result.json"
-        with path.open("w", encoding="utf-8") as file:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
             json.dump(report, file, allow_nan=False)
             file.write("\n")
             file.flush()
@@ -219,7 +234,21 @@ def evaluate(tokenizer, base, args):
             os.fsync(directory)
         finally:
             os.close(directory)
-    print(json.dumps(report["summary"]))
+    if args.managed:
+        data = bounded_read(args.report, MAX_REPORT_BYTES)
+        saved = json.loads(data)
+        summary = verify(saved, records, args.test_sha256)
+        if saved.get("base_revision") != BASE["revision"] or saved.get("adapter") != adapter or saved.get("recipe") != recipe:
+            raise ValueError("evaluation artifact provenance mismatch")
+        print(json.dumps({
+            "adapter": adapter,
+            "evaluation": {
+                **summary, "test_sha256": args.test_sha256,
+                "report_sha256": hashlib.sha256(data).hexdigest(),
+            },
+        }))
+    else:
+        print(json.dumps(report["summary"]))
 
 
 def main():
@@ -234,17 +263,26 @@ def main():
     training.add_argument("--stop-after-step", type=int)
     training.add_argument("--resume", type=Path)
     training.add_argument("--resume-sha256")
+    training.add_argument("--test", type=Path)
+    training.add_argument("--test-sha256")
+    training.add_argument("--report", type=Path)
     inference = commands.add_parser("infer")
     inference.add_argument("--prompt", required=True)
     evaluation = commands.add_parser("evaluate")
     evaluation.add_argument("--test", type=Path, required=True)
     evaluation.add_argument("--test-sha256", required=True)
     evaluation.add_argument("--report", type=Path, required=True)
+    evaluation.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
     for reader in (inference, evaluation):
         reader.add_argument("--config-sha256", required=True)
         reader.add_argument("--weights-sha256", required=True)
     args = parser.parse_args()
     if args.command == "train":
+        if args.test is not None or args.test_sha256 is not None or args.report is not None:
+            if args.test is None or args.test_sha256 is None or args.report is None or args.stop_after_step is not None:
+                parser.error("managed evaluation requires test split, digest, report and a full training run")
+            if args.report.exists():
+                parser.error("evaluation report already exists")
         if args.stop_after_step is not None:
             if args.checkpoint is None:
                 parser.error("--stop-after-step requires --checkpoint")
@@ -262,6 +300,8 @@ def main():
     torch.set_num_threads(THREADS)
     torch.use_deterministic_algorithms(True)
     try:
+        if args.command == "train" and args.test is not None:
+            test_records(args.test, args.test_sha256)
         tokenizer, model = base_model(args.base)
         return {"train": train, "infer": infer, "evaluate": evaluate}[args.command](tokenizer, model, args)
     except (OSError, ValueError, RuntimeError) as error:

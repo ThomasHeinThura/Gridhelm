@@ -32,20 +32,37 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 		if outcome == "" {
 			outcome = "cancelled"
 		}
-		var jobID, state, previous, adapter, config, checkpoint string
+		var jobID, state, previous, adapter, config, checkpoint, testSHA string
+		var saved *TrainingEvaluation
 		var stopped bool
 		err := tx.QueryRow(ctx, `SELECT j.id::text,j.state,a.stopped_at IS NOT NULL,coalesce(a.outcome,'cancelled'),
-			coalesce(a.adapter_sha256,''),coalesce(a.config_sha256,''),coalesce(a.checkpoint_sha256,'')
+			coalesce(a.adapter_sha256,''),coalesce(a.config_sha256,''),coalesce(a.checkpoint_sha256,''),
+			coalesce(j.test_sha256,''),a.evaluation
 			FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id WHERE a.node=$1 AND a.id=$2
-			FOR UPDATE OF a,j`, sample.Node, stop.AttemptId).Scan(&jobID, &state, &stopped, &previous, &adapter, &config, &checkpoint)
+			FOR UPDATE OF a,j`, sample.Node, stop.AttemptId).
+			Scan(&jobID, &state, &stopped, &previous, &adapter, &config, &checkpoint, &testSHA, &saved)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrTrainingStop
 		}
 		if err != nil {
 			return nil, err
 		}
+		var evaluation *TrainingEvaluation
+		if e := stop.Evaluation; e != nil {
+			if outcome != "succeeded" || testSHA == "" || e.TestSha256 != testSHA || !docker.ValidTrainingEvaluation(e) {
+				return nil, ErrTrainingStop
+			}
+			evaluation = &TrainingEvaluation{
+				TestSHA256: e.TestSha256, ReportSHA256: e.ReportSha256, Samples: e.Samples,
+				BaseExactMatches: e.BaseExactMatches, CandidateExactMatches: e.CandidateExactMatches,
+				BaseMeanLatencyNS: e.BaseMeanLatencyNs, CandidateMeanLatencyNS: e.CandidateMeanLatencyNs, Promotable: e.Promotable,
+			}
+		} else if testSHA != "" && outcome == "succeeded" {
+			return nil, ErrTrainingStop
+		}
+		sameEvaluation := saved == nil && evaluation == nil || saved != nil && evaluation != nil && *saved == *evaluation
 		if stopped && previous == outcome && adapter == stop.AdapterSha256 &&
-			config == stop.ConfigSha256 && checkpoint == stop.CheckpointSha256 {
+			config == stop.ConfigSha256 && checkpoint == stop.CheckpointSha256 && sameEvaluation {
 			return nil, nil
 		}
 		if stopped || state == "assigned" && outcome == "cancelled" ||
@@ -58,8 +75,9 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 			state = outcome
 		}
 		if _, err := tx.Exec(ctx, `UPDATE training_attempts SET stopped_at=clock_timestamp(),outcome=$2,
-			adapter_sha256=nullif($3,''),config_sha256=nullif($4,''),checkpoint_sha256=nullif($5,'') WHERE id=$1`,
-			stop.AttemptId, outcome, stop.AdapterSha256, stop.ConfigSha256, stop.CheckpointSha256); err != nil {
+			adapter_sha256=nullif($3,''),config_sha256=nullif($4,''),checkpoint_sha256=nullif($5,''),
+			evaluation=nullif($6::jsonb,'null'::jsonb) WHERE id=$1`,
+			stop.AttemptId, outcome, stop.AdapterSha256, stop.ConfigSha256, stop.CheckpointSha256, evaluation); err != nil {
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, "UPDATE training_jobs SET state=$2,updated_at=clock_timestamp() WHERE id=$1", jobID, state)
@@ -73,12 +91,16 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 	var assignment pb.DesiredTraining
 	err := tx.QueryRow(ctx, `SELECT a.id::text,j.id::text,j.dataset_id::text,j.recipe,j.base_revision,j.train_sha256,
 		a.reserved_memory_bytes,a.reserved_disk_bytes,j.state='cancelling',coalesce(prior.id::text,''),
-		coalesce(prior.checkpoint_sha256,'')
+		coalesce(prior.checkpoint_sha256,''),coalesce(j.test_sha256,'')
 		FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id
 		LEFT JOIN training_attempts prior ON prior.id=j.resume_from_attempt WHERE a.node=$1 AND a.stopped_at IS NULL`, sample.Node).
 		Scan(&assignment.AttemptId, &assignment.JobId, &assignment.DatasetId, &assignment.Recipe, &assignment.BaseRevision,
-			&assignment.TrainSha256, &assignment.MemoryBytes, &assignment.DiskBytes, &assignment.Cancel, &assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256)
+			&assignment.TrainSha256, &assignment.MemoryBytes, &assignment.DiskBytes, &assignment.Cancel,
+			&assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256, &assignment.TestSha256)
 	if err == nil {
+		if assignment.TestSha256 != "" && !readiness.SupportsEvaluation {
+			return nil, nil
+		}
 		return &assignment, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -97,12 +119,14 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 		return nil, err
 	}
 	err = tx.QueryRow(ctx, `SELECT j.id::text,j.dataset_id::text,j.recipe,j.base_revision,j.train_sha256,
-		coalesce(prior.id::text,''),coalesce(prior.checkpoint_sha256,'')
+		coalesce(prior.id::text,''),coalesce(prior.checkpoint_sha256,''),coalesce(j.test_sha256,'')
 		FROM training_jobs j LEFT JOIN training_attempts prior ON prior.id=j.resume_from_attempt
-		WHERE j.state='queued' AND j.recipe=$1 AND j.base_revision=$2 AND (prior.id IS NULL OR prior.node=$3)
-		ORDER BY j.created_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, CPUTrainingRecipe, vllm.Commit, sample.Node).
+		WHERE j.state='queued' AND (j.recipe=$1 OR ($4 AND j.recipe=$5))
+			AND j.base_revision=$2 AND (prior.id IS NULL OR prior.node=$3)
+		ORDER BY j.created_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,
+		CPUTrainingRecipe, vllm.Commit, sample.Node, readiness.SupportsEvaluation, CPUEvaluationRecipe).
 		Scan(&assignment.JobId, &assignment.DatasetId, &assignment.Recipe, &assignment.BaseRevision, &assignment.TrainSha256,
-			&assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256)
+			&assignment.ResumeAttemptId, &assignment.ResumeCheckpointSha256, &assignment.TestSha256)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
