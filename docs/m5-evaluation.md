@@ -75,6 +75,25 @@ lists the trained model as `gridhelm-adapter` alongside the base. Use the
 adapter ID when probing it. The normal `gridhelm stop` command stops the
 private deployment. [vLLM static LoRA](https://docs.vllm.ai/en/stable/features/lora/)
 
+### Promote and roll back a project alias
+
+Publish the base deployment first and grant its alias to the training project.
+The alias must be exclusive to that project. Keep the base deployment ready
+while you privately verify the candidate. Use the existing scoped client key
+throughout the change.
+
+```sh
+gridhelm publish ALIAS --project PROJECT --deployment CANDIDATE_DEPLOYMENT
+gridhelm route ALIAS
+gridhelm publish ALIAS --project PROJECT --deployment BASE_DEPLOYMENT
+gridhelm route ALIAS
+```
+
+Wait for the route to report `published` with the expected verified deployment
+after each change. LiteLLM reads back the distinct adapter model target during
+promotion. Gridhelm probes the restricted candidate route before updating the
+stable alias and probes the stable alias before recording the revision.
+
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).
 

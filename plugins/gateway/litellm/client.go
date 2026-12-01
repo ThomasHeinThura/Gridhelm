@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"regexp"
 	"time"
+
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 )
 
 type Client struct {
@@ -133,7 +135,7 @@ func (c *Client) Matches(ctx context.Context, id, alias, deploymentID, modelName
 
 // Apply uses the caller's persisted provider ID for retries and ownership checks.
 func (c *Client) Apply(ctx context.Context, id, alias, deploymentID, modelName string) error {
-	if !idPattern.MatchString(deploymentID) || modelName != "qwen3:0.6b" {
+	if !idPattern.MatchString(deploymentID) || (modelName != "qwen3:0.6b" && modelName != vllm.AdapterModel) {
 		return errors.New("unsupported local upstream")
 	}
 	current, err := c.observe(ctx, id, alias, true)

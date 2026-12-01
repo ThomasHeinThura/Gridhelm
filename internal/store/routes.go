@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	gatewayv1 "github.com/ThomasHeinThura/gridhelm/plugins/gateway/v1"
 	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	"github.com/jackc/pgx/v5"
@@ -71,18 +72,18 @@ func (s Store) Stage(ctx context.Context, alias, deployment string) (Route, erro
 		return Route{}, err
 	}
 	defer tx.Rollback(ctx)
-	id, err := readyTarget(ctx, tx, deployment)
+	id, err := readyTarget(ctx, tx, deployment, "")
 	if err != nil {
 		return Route{}, err
 	}
 	// Preserve the original provider ID across retries. Replacement needs a verified cutover.
 	_, err = tx.Exec(ctx, `INSERT INTO local_routes(alias,deployment_id) VALUES($1,$2) ON CONFLICT(alias) DO UPDATE SET deployment_id=excluded.deployment_id,
- provider_id=excluded.provider_id, removing=false, publication=false,verified_id=NULL,candidate_id=NULL,reverting=false,state='pending',detail='',next_check=now()
+ provider_id=excluded.provider_id, removing=false, publication=false,verified_id=NULL,candidate_id=NULL,reverting=false,state='pending',detail='',next_check=now(),owner_project=NULL
  WHERE local_routes.state='removed' `, alias, id)
 	if err != nil {
 		return Route{}, err
 	}
-	r, err := readRoute(tx.QueryRow(ctx, "SELECT "+routeFields+" FROM local_routes WHERE alias=$1 AND deployment_id=$2 AND NOT removing", alias, id))
+	r, err := readRoute(tx.QueryRow(ctx, "SELECT "+routeFields+" FROM local_routes WHERE alias=$1 AND deployment_id=$2 AND NOT removing AND owner_project IS NULL", alias, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Route{}, ErrConflict
 	}
@@ -128,9 +129,15 @@ func (s Store) ReconcileRoute(ctx context.Context, g gatewayv1.Publisher) error 
 	defer tx.Rollback(ctx)
 	var alias, id, dep string
 	var removing, publish, reverting bool
-	var verified, candidate, previousState string
-	err = tx.QueryRow(ctx, `SELECT alias,provider_id::text,deployment_id::text,removing,publication,coalesce(verified_id::text,''),coalesce(candidate_id::text,''),reverting,state FROM local_routes
- WHERE state <> 'removed' AND (state <> 'rejected' OR verified_id IS NOT NULL) AND next_check<=clock_timestamp() ORDER BY next_check LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&alias, &id, &dep, &removing, &publish, &verified, &candidate, &reverting, &previousState)
+	var verified, candidate, previousState, desiredModel, verifiedModel string
+	err = tx.QueryRow(ctx, `SELECT r.alias,r.provider_id::text,r.deployment_id::text,r.removing,r.publication,
+	 coalesce(r.verified_id::text,''),coalesce(r.candidate_id::text,''),r.reverting,r.state,
+	 CASE WHEN d.candidate_attempt_id IS NULL THEN $1::text ELSE $2::text END,
+	 CASE WHEN v.candidate_attempt_id IS NULL THEN $1::text ELSE $2::text END
+	 FROM local_routes r JOIN deployments d ON d.id=r.deployment_id LEFT JOIN deployments v ON v.id=r.verified_id
+	 WHERE r.state <> 'removed' AND (r.state <> 'rejected' OR r.verified_id IS NOT NULL) AND r.next_check<=clock_timestamp()
+	 ORDER BY r.next_check LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, docker.Profile, vllm.AdapterModel).
+		Scan(&alias, &id, &dep, &removing, &publish, &verified, &candidate, &reverting, &previousState, &desiredModel, &verifiedModel)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -142,7 +149,8 @@ func (s Store) ReconcileRoute(ctx context.Context, g gatewayv1.Publisher) error 
 	if publish {
 		action, stop := context.WithTimeout(ctx, 45*time.Second)
 		defer stop()
-		p := publication{alias: alias, id: id, desired: dep, verified: verified, candidate: candidate, removing: removing, reverting: reverting, previousState: previousState}
+		p := publication{alias: alias, id: id, desired: dep, verified: verified, candidate: candidate, removing: removing, reverting: reverting,
+			previousState: previousState, desiredModel: desiredModel, verifiedModel: verifiedModel}
 		if err := p.reconcile(action, tx, g); err != nil {
 			return err
 		}

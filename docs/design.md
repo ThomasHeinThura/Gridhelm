@@ -424,6 +424,14 @@ adapter read-only. Its readiness report binds the exact attempt and digests
 to a container that lists the base and adapter. Existing unscoped publication
 and staging cannot accept a private candidate.
 
+Project promotion and rollback use the same publication reconciler as base
+routes. The project manager must also be an operator. The alias already
+needs a verified target and an exclusive grant to the training project.
+An existing live key from another project blocks cutover. The route retains
+its provider ID and binds to that project, which also scopes later key
+issuance. The reconciler uses the immutable deployment to select the vLLM
+adapter model ID or the base ID for staging, verification and rollback.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

@@ -88,7 +88,7 @@ func NewPortal(ctx context.Context, cfg PortalConfig, db store.Store, resources,
 			}
 			items := []membership{}
 			if s.Subject != "" {
-				rows, err := p.db.Pool.Query(r.Context(), `SELECT m.project,m.role,ARRAY(SELECT r.alias FROM project_routes g JOIN local_routes r USING(provider_id) WHERE g.project=m.project AND r.state='published' AND NOT r.removing ORDER BY r.alias) FROM project_memberships m WHERE m.issuer=$1 AND m.subject=$2 ORDER BY m.project`, cfg.Issuer, s.Subject)
+				rows, err := p.db.Pool.Query(r.Context(), `SELECT m.project,m.role,ARRAY(SELECT r.alias FROM project_routes g JOIN local_routes r USING(provider_id) WHERE g.project=m.project AND r.state='published' AND NOT r.removing AND (r.owner_project IS NULL OR r.owner_project=m.project) ORDER BY r.alias) FROM project_memberships m WHERE m.issuer=$1 AND m.subject=$2 ORDER BY m.project`, cfg.Issuer, s.Subject)
 				if err != nil {
 					http.Error(w, "project lookup unavailable", 503)
 					return

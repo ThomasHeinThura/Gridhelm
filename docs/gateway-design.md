@@ -1,10 +1,10 @@
 # Gridhelm gateway design
 
-The local single-gateway profile passed M2. M5 will use its published alias to verify candidate promotion and rollback from an inference client. That training-specific check remains open.
+The local single-gateway profile passed M2. The MacBook M5 profile verified candidate promotion and rollback through one published alias and one project key. See the [evaluation and publication workflow](m5-evaluation.md#promote-and-roll-back-a-project-alias).
 
 [Architecture and milestones](design.md#9-gateway-and-tracing-path)
 
-For M5, verify the stable alias from a client through base, candidate and restored base, correlating each request with its serving revision. The [delivery checklist](../tasks/todo.md) tracks that test.
+The [delivery checklist](../tasks/todo.md) records the base, candidate and restored base trace checks for the local profile.
 
 ## Decision
 

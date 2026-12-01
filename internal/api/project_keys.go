@@ -100,6 +100,20 @@ func ProjectHandler(ctx context.Context, db store.Store, gateway gatewayv1.Keys,
 	for _, p := range []string{"POST /v1/projects/{project}/keys", "GET /v1/projects/{project}/keys", "DELETE /v1/projects/{project}/keys/{name}"} {
 		mux.HandleFunc(p, handle)
 	}
+	mux.HandleFunc("PUT /v1/projects/{project}/routes/{alias}/deployments/{deployment}", guard(func(w http.ResponseWriter, r *http.Request, actor store.Actor) {
+		result, err := db.PublishProject(r.Context(), r.PathValue("project"), actor, r.PathValue("alias"), r.PathValue("deployment"))
+		switch {
+		case errors.Is(err, store.ErrForbidden):
+			http.Error(w, "project operator and published alias required", http.StatusForbidden)
+		case errors.Is(err, store.ErrConflict):
+			http.Error(w, err.Error(), http.StatusConflict)
+		case err != nil:
+			http.Error(w, "project publication unavailable", http.StatusServiceUnavailable)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(result)
+		}
+	}))
 	datasetEndpoints(mux, db, guard, artifacts)
 	if artifacts != nil {
 		trainingEndpoints(mux, db, guard)

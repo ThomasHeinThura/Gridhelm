@@ -26,7 +26,7 @@ func main() {
 }
 
 func run(args []string, out io.Writer) error {
-	const usage = "Usage: gridhelm nodes [--json] | preview NAME --node NODE | deploy NAME --node NODE | status NAME | stop NAME | stage ALIAS --deployment NAME | publish ALIAS --deployment NAME | route ALIAS | unstage ALIAS [--server URL] | keys {issue,list,revoke} PROJECT | downloads {list,start,status,cancel} | datasets {register,list,status,split} PROJECT | training {submit,list,status,cancel,resume,deploy} PROJECT"
+	const usage = "Usage: gridhelm nodes [--json] | preview NAME --node NODE | deploy NAME --node NODE | status NAME | stop NAME | stage ALIAS --deployment NAME | publish ALIAS --deployment NAME [--project PROJECT] | route ALIAS | unstage ALIAS [--server URL] | keys {issue,list,revoke} PROJECT | downloads {list,start,status,cancel} | datasets {register,list,status,split} PROJECT | training {submit,list,status,cancel,resume,deploy} PROJECT"
 	if len(args) > 0 {
 		switch args[0] {
 		case "keys":
@@ -127,9 +127,12 @@ func deploymentCommand(args []string, out io.Writer) error {
 	}
 	server := flags.String("server", def, "control plane URL")
 	spec := store.DeployRequest{Name: args[1]}
-	var deployment string
+	var deployment, project string
 	if cmd == "stage" || cmd == "publish" {
 		flags.StringVar(&deployment, "deployment", "", "ready local deployment")
+	}
+	if cmd == "publish" {
+		flags.StringVar(&project, "project", "", "project owning the published alias")
 	}
 	var mem, disk int64
 	placing := cmd == "deploy" || cmd == "preview"
@@ -149,6 +152,9 @@ func deploymentCommand(args []string, out io.Writer) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
+	}
+	if project != "" && !store.DeploymentName.MatchString(project) {
+		return errors.New("valid --project is required")
 	}
 	path := "v1/deployments/" + spec.Name
 	method := "GET"
@@ -200,7 +206,13 @@ func deploymentCommand(args []string, out io.Writer) error {
 			path = "v1/placement"
 		}
 	}
-	resp, err := request(*server, method, path, body)
+	var resp *http.Response
+	var err error
+	if project != "" {
+		resp, err = projectRequest(method, "/v1/projects/"+project+"/routes/"+spec.Name+"/deployments/"+deployment, "", nil)
+	} else {
+		resp, err = request(*server, method, path, body)
+	}
 	if err != nil {
 		return err
 	}

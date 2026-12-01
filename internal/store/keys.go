@@ -94,7 +94,8 @@ func (s Store) reserveKey(ctx context.Context, p string, a Actor, r KeyRequest) 
 	for _, alias := range r.Aliases {
 		var ok bool
 		err := tx.QueryRow(ctx, `SELECT true FROM project_routes g JOIN local_routes r USING(provider_id)
- WHERE g.project=$1 AND r.alias=$2 AND r.state='published' AND NOT r.removing FOR SHARE OF r,g`, p, alias).Scan(&ok)
+ WHERE g.project=$1 AND r.alias=$2 AND r.state='published' AND NOT r.removing
+ AND (r.owner_project IS NULL OR r.owner_project=$1) FOR SHARE OF r,g`, p, alias).Scan(&ok)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return empty, ErrForbidden
 		}

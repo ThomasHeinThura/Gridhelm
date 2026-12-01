@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestManagedEvaluationRequiresHeldOutSplit(t *testing.T) {
+func TestManagedEvaluationAndCandidateLifecycle(t *testing.T) {
 	db, ctx := testStore(t)
 	if err := db.Migrate(ctx); err != nil {
 		t.Fatal(err)
@@ -214,4 +214,5 @@ func TestManagedEvaluationRequiresHeldOutSplit(t *testing.T) {
 	if _, err := db.Stage(ctx, "candidate-alias", deployment.Name); !errors.Is(err, ErrConflict) {
 		t.Fatal("unscoped candidate staging allowed", err)
 	}
+	checkCandidatePublication(t, db, ctx, actor, deployment)
 }
