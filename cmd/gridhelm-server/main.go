@@ -131,6 +131,7 @@ func run(ctx context.Context, path string) error {
 			if err := artifacts.ClearStaging(); err != nil {
 				return err
 			}
+			db.TrainingArtifacts = artifacts
 		}
 		projects, err := api.ProjectHandler(startup, db, gateway, os.Getenv("GRIDHELM_OIDC_ISSUER"), os.Getenv("GRIDHELM_OIDC_AUDIENCE"), artifacts)
 		if err != nil {
@@ -174,7 +175,7 @@ func run(ctx context.Context, path string) error {
 				return errors.New("local deployment API requires loopback HTTP and gRPC listeners")
 			}
 		}
-		agentv1.RegisterLocalDockerServiceServer(grpcServer, server.LocalDocker{DB: db, Authorize: authorize, TrainingArtifacts: artifacts})
+		agentv1.RegisterLocalDockerServiceServer(grpcServer, server.LocalDocker{DB: db, Authorize: authorize})
 		address := os.Getenv("GRIDHELM_LOCAL_GATEWAY")
 		if address != "" {
 			gateway, err := litellm.New(address, os.Getenv("LITELLM_MASTER_KEY"))

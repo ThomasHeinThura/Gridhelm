@@ -265,7 +265,7 @@ func (s Store) SyncDocker(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	if err != nil {
 		return nil, err
 	}
-	desired.Training, err = syncTraining(ctx, tx, r)
+	desired.Training, err = s.syncTraining(ctx, tx, r)
 	if err != nil {
 		return nil, err
 	}

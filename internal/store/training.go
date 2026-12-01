@@ -43,6 +43,7 @@ type TrainingJob struct {
 	TestSHA256             string                    `json:"test_sha256,omitempty"`
 	Evaluation             *mlflow.EvaluationSummary `json:"evaluation,omitempty"`
 	MLflowEvaluationLogged bool                      `json:"mlflow_evaluation_logged,omitempty"`
+	AdapterStaged          bool                      `json:"adapter_staged,omitempty"`
 	State                  string                    `json:"state"`
 	CreatedAt              time.Time                 `json:"created_at"`
 	UpdatedAt              time.Time                 `json:"updated_at"`
@@ -53,13 +54,14 @@ const trainingFields = "id::text,project,dataset_id::text,recipe,base_revision,t
 	"coalesce((SELECT id::text" + latestTrainingAttempt + "),'')," +
 	"coalesce((SELECT checkpoint_sha256" + latestTrainingAttempt + "),''),coalesce(mlflow_run_id,'')," +
 	"coalesce(test_sha256,''),(SELECT evaluation" + latestTrainingAttempt + ")," +
-	"coalesce((SELECT mlflow_evaluation_logged_at IS NOT NULL" + latestTrainingAttempt + "),false)"
+	"coalesce((SELECT mlflow_evaluation_logged_at IS NOT NULL" + latestTrainingAttempt + "),false)," +
+	"coalesce((SELECT adapter_staged_at IS NOT NULL" + latestTrainingAttempt + "),false)"
 
 func scanTrainingJob(row pgx.Row) (TrainingJob, error) {
 	var job TrainingJob
 	err := row.Scan(&job.ID, &job.Project, &job.DatasetID, &job.Recipe, &job.BaseRevision,
 		&job.TrainSHA256, &job.State, &job.CreatedAt, &job.UpdatedAt, &job.AttemptID, &job.CheckpointSHA256, &job.MLflowRunID,
-		&job.TestSHA256, &job.Evaluation, &job.MLflowEvaluationLogged)
+		&job.TestSHA256, &job.Evaluation, &job.MLflowEvaluationLogged, &job.AdapterStaged)
 	return job, err
 }
 

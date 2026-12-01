@@ -46,6 +46,12 @@ checks the run tags, metric values and exact manifest bytes before reporting
 outcomes are tracked. Raw rows stay on the worker. Candidate registry and
 publication enforcement remain M5.7 work. [MLflow REST API](https://mlflow.org/docs/latest/api_reference/rest-api.html)
 
+A passing attempt on a worker that supports adapter export shows
+`adapter_staged: true` after the controller stores the two digest-verified
+PEFT files in the private artifact root. An already-completed attempt
+keeps its original evaluation. Submit a new evaluated job on an updated
+worker when an earlier attempt has no staged adapter.
+
 Run the complete training, evaluation and restart check using
 [`make test-cpu-lora`](m5-cpu-lora.md#run-the-check).
 

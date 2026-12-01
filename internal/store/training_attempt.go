@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	"github.com/ThomasHeinThura/gridhelm/plugins/tracing/mlflow"
@@ -17,6 +18,7 @@ const (
 )
 
 var ErrTrainingStop = errors.New("training stop does not match an owned attempt")
+var ErrTrainingAdapterStorage = errors.New("training adapter storage unavailable")
 
 // All callers hold the docker_workers row lock while checking or reserving a node.
 func workerOccupied(ctx context.Context, tx pgx.Tx, node string) (bool, error) {
@@ -27,7 +29,7 @@ func workerOccupied(ctx context.Context, tx pgx.Tx, node string) (bool, error) {
 	return occupied, err
 }
 
-func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.DesiredTraining, error) {
+func (s Store) syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.DesiredTraining, error) {
 	if stop := sample.TrainingStopped; stop != nil {
 		outcome := stop.Outcome
 		if outcome == "" {
@@ -61,6 +63,13 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 		} else if testSHA != "" && outcome == "succeeded" {
 			return nil, ErrTrainingStop
 		}
+		var files dataset.AdapterFiles
+		if export := stop.AdapterExport; export != nil {
+			files = dataset.AdapterFiles{Config: export.Config, Weights: export.Weights}
+			if evaluation == nil || !evaluation.Promotable || !files.Verify(stop.ConfigSha256, stop.AdapterSha256) {
+				return nil, ErrTrainingStop
+			}
+		}
 		sameEvaluation := saved == nil && evaluation == nil || saved != nil && evaluation != nil && *saved == *evaluation
 		if stopped && previous == outcome && adapter == stop.AdapterSha256 &&
 			config == stop.ConfigSha256 && checkpoint == stop.CheckpointSha256 && sameEvaluation {
@@ -75,10 +84,19 @@ func syncTraining(ctx context.Context, tx pgx.Tx, sample *pb.WorkerSample) (*pb.
 		} else {
 			state = outcome
 		}
+		stageAdapter := stop.AdapterExport != nil && state == "succeeded"
+		if stageAdapter {
+			if s.TrainingArtifacts == nil {
+				return nil, ErrTrainingAdapterStorage
+			}
+			if err := s.TrainingArtifacts.PublishTrainingAdapter(stop.AttemptId, files, stop.ConfigSha256, stop.AdapterSha256); err != nil {
+				return nil, errors.Join(ErrTrainingAdapterStorage, err)
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE training_attempts SET stopped_at=clock_timestamp(),outcome=$2,
 			adapter_sha256=nullif($3,''),config_sha256=nullif($4,''),checkpoint_sha256=nullif($5,''),
-			evaluation=nullif($6::jsonb,'null'::jsonb) WHERE id=$1`,
-			stop.AttemptId, outcome, stop.AdapterSha256, stop.ConfigSha256, stop.CheckpointSha256, evaluation); err != nil {
+			evaluation=nullif($6::jsonb,'null'::jsonb),adapter_staged_at=CASE WHEN $7 THEN clock_timestamp() END WHERE id=$1`,
+			stop.AttemptId, outcome, stop.AdapterSha256, stop.ConfigSha256, stop.CheckpointSha256, evaluation, stageAdapter); err != nil {
 			return nil, err
 		}
 		_, err = tx.Exec(ctx, "UPDATE training_jobs SET state=$2,updated_at=clock_timestamp() WHERE id=$1", jobID, state)

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/plugins/engine/vllm"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
@@ -132,7 +133,7 @@ func (t *TrainingRunner) Readiness() *pb.TrainingReadiness {
 	}
 	return &pb.TrainingReadiness{ArtifactDiskBytes: int64(stat.Bavail) * int64(stat.Bsize),
 		StagedAttemptId: t.staged, StagedTrainSha256: t.stagedHash,
-		SupportsEvaluation: true, StagedTestSha256: t.stagedTestHash}
+		SupportsEvaluation: true, StagedTestSha256: t.stagedTestHash, SupportsAdapterExport: true}
 }
 
 func ValidTrainingEvaluation(e *pb.TrainingEvaluation) bool {
@@ -149,7 +150,7 @@ func (t *TrainingRunner) Apply(ctx context.Context, d *pb.DesiredTraining, memor
 		(d.ResumeAttemptId != "" || d.ResumeCheckpointSha256 != "") &&
 			(!uuid.MatchString(d.ResumeAttemptId) || d.ResumeAttemptId == d.AttemptId || !trainerDigest.MatchString(d.ResumeCheckpointSha256)) ||
 		!evaluate && d.Recipe != CPUTrainingRecipe || d.BaseRevision != vllm.Commit || !trainerDigest.MatchString(d.TrainSha256) ||
-		evaluate && !trainerDigest.MatchString(d.TestSha256) || !evaluate && (d.TestSha256 != "" || len(d.TestSplit) != 0) ||
+		evaluate && !trainerDigest.MatchString(d.TestSha256) || !evaluate && (d.TestSha256 != "" || len(d.TestSplit) != 0 || d.ExportAdapter) ||
 		d.MemoryBytes != CPUTrainingMemory || d.DiskBytes != CPUTrainingDisk {
 		return nil, errors.New("invalid CPU training assignment")
 	}
@@ -421,6 +422,14 @@ func (t *TrainingRunner) stopped(ctx context.Context, d *pb.DesiredTraining, id,
 			if err != nil || e == nil || !ValidTrainingEvaluation(e) || e.TestSha256 != d.TestSha256 || e.ReportSha256 != digest {
 				report.Outcome = "failed"
 				return report, nil
+			}
+			if d.ExportAdapter && e.Promotable {
+				files, err := dataset.ReadAdapterFiles(t.root, d.AttemptId+"/adapter", config, adapter)
+				if err != nil {
+					report.Outcome = "failed"
+					return report, nil
+				}
+				report.AdapterExport = &pb.TrainingAdapter{Config: files.Config, Weights: files.Weights}
 			}
 			report.Evaluation = e
 		}

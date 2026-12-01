@@ -10,12 +10,14 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/migrations"
 	agentv1 "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 )
 
 type Store struct {
-	Pool *pgxpool.Pool
+	Pool              *pgxpool.Pool
+	TrainingArtifacts *dataset.Artifacts
 }
 
 type Node struct {

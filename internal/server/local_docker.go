@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"regexp"
 
-	"github.com/ThomasHeinThura/gridhelm/internal/dataset"
 	"github.com/ThomasHeinThura/gridhelm/internal/store"
 	"github.com/ThomasHeinThura/gridhelm/plugins/runtime/docker"
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
@@ -21,9 +20,8 @@ import (
 
 type LocalDocker struct {
 	pb.UnimplementedLocalDockerServiceServer
-	DB                store.Store
-	Authorize         func(context.Context, string) error
-	TrainingArtifacts *dataset.Artifacts
+	DB        store.Store
+	Authorize func(context.Context, string) error
 }
 
 var workID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
@@ -48,7 +46,7 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 			r.TrainingStopped != nil && (!validTrainingStop(r.TrainingStopped) || r.DeploymentId != "" || r.Download != nil) {
 			return nil, status.Error(codes.InvalidArgument, "invalid training observation")
 		}
-		if ready != nil && s.TrainingArtifacts == nil {
+		if ready != nil && s.DB.TrainingArtifacts == nil {
 			// Preserve recovery of an assigned attempt while closing new admission.
 			r = proto.CloneOf(r)
 			r.TrainingReadiness.ArtifactDiskBytes = 0
@@ -107,6 +105,9 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 	if errors.Is(err, store.ErrTrainingStop) {
 		return nil, status.Error(codes.PermissionDenied, "training stop does not match an attempt assigned to this worker")
 	}
+	if errors.Is(err, store.ErrTrainingAdapterStorage) {
+		return nil, status.Error(codes.Unavailable, "training adapter storage unavailable")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +124,7 @@ func (s LocalDocker) Sync(ctx context.Context, r *pb.WorkerSample) (*pb.DesiredC
 		if work.TestSha256 != "" && (!sameAttempt || ready.GetStagedTestSha256() != work.TestSha256) {
 			work.TestSplit, err = s.readTrainingSplit(work.DatasetId, "test", work.TestSha256, docker.CPUEvaluationSplitMax)
 		}
+		work.ExportAdapter = work.TestSha256 != "" && ready.GetSupportsAdapterExport() && s.DB.TrainingArtifacts != nil
 		if err != nil {
 			return nil, err
 		}
@@ -138,9 +140,10 @@ func validTrainingStop(stop *pb.TrainingStopped) bool {
 	switch stop.Outcome {
 	case "succeeded":
 		return stop.CheckpointSha256 == "" && trainingDigest.MatchString(stop.AdapterSha256) && trainingDigest.MatchString(stop.ConfigSha256) &&
-			(stop.Evaluation == nil || docker.ValidTrainingEvaluation(stop.Evaluation))
+			(stop.Evaluation == nil || docker.ValidTrainingEvaluation(stop.Evaluation)) &&
+			(stop.AdapterExport == nil || stop.GetEvaluation().GetPromotable())
 	case "", "cancelled", "failed":
-		return stop.AdapterSha256 == "" && stop.ConfigSha256 == "" && stop.Evaluation == nil
+		return stop.AdapterSha256 == "" && stop.ConfigSha256 == "" && stop.Evaluation == nil && stop.AdapterExport == nil
 	default:
 		return false
 	}
@@ -148,10 +151,10 @@ func validTrainingStop(stop *pb.TrainingStopped) bool {
 
 func (s LocalDocker) readTrainingSplit(datasetID, split, digest string, limit int64) ([]byte, error) {
 	const unavailable = "training split unavailable"
-	if s.TrainingArtifacts == nil {
+	if s.DB.TrainingArtifacts == nil {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}
-	f, err := s.TrainingArtifacts.Split(datasetID, split)
+	f, err := s.DB.TrainingArtifacts.Split(datasetID, split)
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, unavailable)
 	}

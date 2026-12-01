@@ -85,6 +85,7 @@ message TrainingReadiness {
   string staged_train_sha256 = 3;
   bool supports_evaluation = 4;
   string staged_test_sha256 = 5;
+  bool supports_adapter_export = 6;
 }
 
 // An enrolled worker confirms that this exact attempt is no longer running.
@@ -95,6 +96,12 @@ message TrainingStopped {
   string config_sha256 = 4;
   string checkpoint_sha256 = 5;
   TrainingEvaluation evaluation = 6;
+  TrainingAdapter adapter_export = 7;
+}
+
+message TrainingAdapter {
+  bytes config = 1;
+  bytes weights = 2;
 }
 
 message TrainingEvaluation {
@@ -124,6 +131,7 @@ message DesiredTraining {
   string resume_checkpoint_sha256 = 12;
   string test_sha256 = 13;
   bytes test_split = 14;
+  bool export_adapter = 15;
 }
 
 message DownloadObservation {

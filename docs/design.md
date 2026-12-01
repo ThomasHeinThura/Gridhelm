@@ -392,6 +392,17 @@ A subsequent reconciliation reuses the existing metrics and artifact after
 an ambiguous write. A conflicting remote value leaves evaluation tracking
 pending. The manifest excludes the saved prediction rows.
 
+For a passing evaluation the controller can request the two verified PEFT
+files from a worker advertising bounded adapter export. The Sol-led review
+selected the existing enrolled Sync call for the 2.3 MB CPU adapter. A 3 MiB
+bundle limit with a 64 KiB config limit fits the existing gRPC envelope.
+Larger adapters need a separate transfer protocol. The controller checks
+attempt ownership and both file digests under the training transaction
+before syncing and publishing the private pair. A replay verifies the
+existing pair. A cancelled job does not stage an adapter. No external
+tracking call runs inside this transaction. The qualified local worker test
+compares the files byte for byte and verifies the threshold and replay gates.
+
 1. Create a job for an immutable base model and dataset revision with a
    pinned trainer configuration. Reserve memory before starting. A job queues
    when protected workloads leave insufficient capacity.

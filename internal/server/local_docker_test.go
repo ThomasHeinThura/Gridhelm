@@ -15,6 +15,7 @@ import (
 	pb "github.com/ThomasHeinThura/gridhelm/proto/agent/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestTrainingSyncRequiresEnrollment(t *testing.T) {
@@ -47,7 +48,7 @@ func TestTrainingSplitChecksBoundAndDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer artifacts.Close()
-	service := LocalDocker{TrainingArtifacts: artifacts}
+	service := LocalDocker{DB: store.Store{TrainingArtifacts: artifacts}}
 	id := "00000000-0000-0000-0000-000000000001"
 	input := []byte("{\"prompt\":\"fixture\",\"response\":\"answer\"}\n")
 	work := &pb.DesiredTraining{DatasetId: id, TrainSha256: fmt.Sprintf("%x", sha256.Sum256(input))}
@@ -94,5 +95,29 @@ func TestTrainingStopEvidenceShape(t *testing.T) {
 		if validTrainingStop(trial.stop) != trial.want {
 			t.Fatalf("incorrect validation for %v", trial.stop)
 		}
+	}
+}
+
+func TestTrainingAdapterExportFitsDefaultGRPCMessageLimit(t *testing.T) {
+	id, digest := "00000000-0000-0000-0000-000000000001", strings.Repeat("f", 64)
+	sample := &pb.WorkerSample{Node: "worker",
+		TrainingStopped: &pb.TrainingStopped{AttemptId: id, Outcome: "succeeded",
+			AdapterSha256: digest, ConfigSha256: digest,
+			Evaluation: &pb.TrainingEvaluation{
+				TestSha256: digest, ReportSha256: digest, Samples: 2, CandidateExactMatches: 2,
+				BaseMeanLatencyNs: 1, CandidateMeanLatencyNs: 2, Promotable: true,
+			},
+			AdapterExport: &pb.TrainingAdapter{
+				Config: make([]byte, dataset.AdapterConfigMax), Weights: make([]byte, dataset.AdapterBundleMax-dataset.AdapterConfigMax),
+			},
+		},
+	}
+	if !validTrainingStop(sample.TrainingStopped) || proto.Size(sample) >= 4<<20 {
+		t.Fatal("qualified export exceeds the existing gRPC limit")
+	}
+	sample.TrainingStopped.Evaluation.CandidateExactMatches = 0
+	sample.TrainingStopped.Evaluation.Promotable = false
+	if validTrainingStop(sample.TrainingStopped) {
+		t.Fatal("below-threshold export passed the service boundary")
 	}
 }
