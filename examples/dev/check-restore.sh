@@ -21,23 +21,30 @@ alias=$(jq -er '.alias' "$seed/fixture.json")
 base=$(jq -er '.base' "$seed/fixture.json")
 candidate=$(jq -er '.candidate' "$seed/fixture.json")
 experiment=$(jq -er '.experiment | select(test("^[0-9]+$"))' "$seed/fixture.json")
+checkpoint_job=$(jq -r '.checkpoint_job // empty' "$seed/fixture.json")
 uuid='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 for id in "$job" "$provider" "$base" "$candidate"; do
   [[ "$id" =~ $uuid ]]
 done
+[[ -z "$checkpoint_job" || "$checkpoint_job" =~ $uuid ]]
 
 source build/dev.env
 export PGHOST=127.0.0.1 PGPORT=55432 PGUSER=gridhelm PGPASSWORD="$CONTROL_DB_PASSWORD"
 unset PGOPTIONS
 prefix="gridhelm_restore_$(date +%s)_$$"
 work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
 databases=()
 roles=()
+tracking_container=
 
 sql() { psql -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 cleanup() {
   local status=$?
   local database role
+  if [[ -n "$tracking_container" ]]; then
+    docker rm --force "$tracking_container" >/dev/null || status=1
+  fi
   for database in "${databases[@]:-}"; do
     [[ -n "$database" ]] || continue
     if ! sql -d postgres -v database="$database" >/dev/null <<'SQL'
@@ -121,6 +128,23 @@ adapter="$work/artifacts/training-adapter-$attempt"
 hash_file "$adapter/adapter_config.json" "$config_sha"
 hash_file "$adapter/adapter_model.safetensors" "$weights_sha"
 
+if [[ -n "$checkpoint_job" ]]; then
+  checkpoint=$(restored -F ' ' -v job="$checkpoint_job" <<'SQL'
+SELECT a.id,j.dataset_id,j.train_sha256,a.checkpoint_sha256
+FROM training_attempts a JOIN training_jobs j ON j.id=a.job_id
+WHERE j.id=:'job' AND j.state='cancelled' AND a.outcome='cancelled' AND a.checkpoint_sha256 IS NOT NULL
+ORDER BY a.started_at DESC,a.id DESC LIMIT 1;
+SQL
+)
+  read -r checkpoint_attempt checkpoint_dataset checkpoint_train checkpoint_digest <<<"$checkpoint"
+  [[ "$checkpoint_attempt" =~ $uuid && "$checkpoint_dataset" =~ $uuid ]]
+  [[ -d "$seed/checkpoints" && ! -L "$seed/checkpoints" ]]
+  cp -a "$seed/checkpoints" "$work/checkpoints"
+  hash_file "$work/artifacts/version-$checkpoint_dataset/train.jsonl" "$checkpoint_train"
+  hash_file "$work/checkpoints/$checkpoint_attempt/checkpoint.safetensors" "$checkpoint_digest"
+  printf '%s\n' 'Recovered the cancelled job checkpoint and verified its training split and checkpoint digests.'
+fi
+
 history=$(restored -v alias="$alias" -v provider="$provider" <<'SQL'
 SELECT string_agg(deployment_id::text,',' ORDER BY sequence)
 FROM route_revisions WHERE alias=:'alias' AND provider_id=:'provider';
@@ -164,4 +188,37 @@ WHERE r.name='gridhelm' AND r.enabled AND u.username IN ('operator@example.inval
 SQL
 )" = 2
 
+tracking_db="${prefix}_mlflow"
+tracking_password=$(openssl rand -hex 24)
+sql -d postgres -v role="$tracking_db" <<SQL
+ALTER ROLE :"role" PASSWORD '$tracking_password';
+SQL
+image=$(docker inspect --format '{{.Image}}' gridhelm-dev-mlflow-1)
+tracking_container=$(docker create --pull never --name "${prefix}_tracking" --network gridhelm-dev_default \
+  --publish 127.0.0.1::5000 --memory 768m \
+  --mount "type=bind,src=$work/mlflow-artifacts,dst=/restored-artifacts,readonly" \
+  --env "MLFLOW_BACKEND_STORE_URI=postgresql+pg8000://$tracking_db:$tracking_password@postgres:5432/$tracking_db" \
+  --env MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false \
+  "$image" mlflow server --host 0.0.0.0 --port 5000 --workers 1 \
+  --allowed-hosts '127.0.0.1:*' --artifacts-destination /restored-artifacts)
+docker start "$tracking_container" >/dev/null
+tracking="http://$(docker port "$tracking_container" 5000/tcp)"
+for ((i=0; i<30; i++)); do
+  if curl -fsS --max-time 3 "$tracking/health" >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsSG --max-time 8 "$tracking/api/2.0/mlflow/model-versions/get" \
+  --data-urlencode "name=gridhelm-$job" --data-urlencode "version=$version" |
+  jq -e --arg run "$run" '.model_version.status=="READY" and .model_version.run_id==$run' >/dev/null
+for phase in base candidate rollback; do
+  trace=$(jq -er '.trace.trace_info.trace_id' "$seed/$phase.trace.json")
+  curl -fsSG --max-time 8 "$tracking/api/3.0/mlflow/traces/get" --data-urlencode "trace_id=$trace" |
+    jq -e --arg trace "$trace" '.trace.trace_info.trace_id==$trace and (.trace.spans|length>0)' >/dev/null
+done
+for file in adapter_config.json adapter_model.safetensors; do
+  curl -fsS --max-time 8 "$tracking/api/2.0/mlflow-artifacts/artifacts/$run_root/adapters/$attempt/$file" -o "$work/$file"
+  cmp "$work/$file" "$adapter/$file"
+done
+
 printf '%s\n' 'Four isolated database restores verified dataset bytes, adapter bytes, registry identity, route history, gateway mapping, traces and local identities.'
+printf '%s\n' 'A disposable restored MLflow service returned the exact version, three traces and both adapter files over its loopback API.'
