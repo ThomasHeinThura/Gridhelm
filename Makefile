@@ -84,3 +84,8 @@ dev-down:
 export LORA_IMAGE LORA_BASE
 test-cpu-lora:
 	@bash workers/train/check_cpu_lora.sh "$$LORA_IMAGE" "$$LORA_BASE"
+
+.PHONY: test-restore
+export RESTORE_SEED
+test-restore:
+	@bash examples/dev/check-restore.sh "$$RESTORE_SEED"
