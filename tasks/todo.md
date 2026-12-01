@@ -17,7 +17,7 @@ Use the [delivery plan](plan.md) for acceptance criteria and the [roadmap](../ro
 
 ## Next implementation work
 
-Checkpoint ef8e654 was verified on origin. Next deliverable is stable alias promotion and rollback (M5.8).
+Checkpoint ef8e654 was verified on origin. Next deliverable is isolated restore (M5.9).
 
 - [x] M5.1 · Browse curated and public Hub models, including offline curated fallback.
 - [x] M5.2 · Download a pinned revision to a worker. Verify retry, cancellation and digest mismatch.
@@ -26,7 +26,7 @@ Checkpoint ef8e654 was verified on origin. Next deliverable is stable alias prom
 - [x] M5.5 · Run CPU LoRA, measure its envelope and reload the adapter in a fresh process.
 - [x] M5.6 · Submit, cancel and resume durable jobs from verified checkpoints.
 - [x] M5.7 · Recompute held-out scores and enforce the recorded promotion threshold.
-- [ ] M5.8 · Verify the same client across base, candidate and rollback.
+- [x] M5.8 · Verify the same client across base, candidate and rollback.
 - [ ] M5.9 · Restore the dataset, checkpoint, model version, trace and route history.
 - [ ] M6 · Qualify local multi-worker placement and the selected GGUF engine.
 - [ ] M7 · Qualify namespace-scoped mixed-runtime placement.
@@ -167,3 +167,9 @@ An enrolled Docker worker and the normal OIDC CLI produced a passing and a below
 Implementation `90adfd0db60eff76d1d86bcdbe85c3b7fed568df`. On the MacBook, `make proto`, PostgreSQL-backed `make test lint build` and `go test -race -count=1 ./internal/store ./internal/server ./plugins/runtime/docker` passed. Store tests denied a viewer-level manager, an outsider, an old worker, an unregistered result and an unattested readiness report. The exact pinned Linux arm64 vLLM image passed the private offline static-LoRA probe. The base scored 0 of 2 and the adapter scored 2 of 2 on the frozen prompts.
 
 The normal OIDC `gridhelm training deploy`, `status` and `stop` paths served a registered adapter on its enrolled worker. The verified model inventory contained the base and exact adapter. The same fixture prompts produced the expected score distinction through the private HTTP endpoint. A duplicate deploy returned the original ID, the read-only adapter mount and container survived agent restart, and the worker confirmed stop. A one-byte modification to the worker's adapter failed before a serving container was created. Wrong-role and wrong-project requests received HTTP 403, a below-threshold job received 409, and the raw `stage` and `publish` paths rejected candidate deployment with 409. The disposable containers, worker, network and fixture schema were retired. Stable alias cutover, same-key rollback and MLflow trace correlation remain M5.8 gates.
+
+### Scoped alias promotion and rollback verification · 1 December 2026
+
+Implementation `8220d9578c91f02737066bbc88ff3ece39a8964c`. MacBook PostgreSQL-backed `make test lint build` and `go test -race -count=1 ./internal/store ./internal/api ./plugins/gateway/litellm` passed. The store regression simulated a restricted candidate probe failure, retained the published base, then verified retry, successful candidate cutover and rollback. It denied a second project grant, an unrevoked outside key, a late outside key request and raw rollback of a project-owned alias.
+
+Two disposable enrolled workers served the pinned vLLM base and exact registered adapter through the existing local LiteLLM and MLflow services. The normal OIDC `gridhelm publish --project` command reused one project key, alias and provider ID across base, candidate and rollback. The fixture response distinguished the candidate from both base responses. MLflow trace readback correlated each with its actual deployment and omitted prompts, output and client keys. Three verified route-history entries matched those transitions. A shared alias and unscoped rollback were denied by the live CLI. The second run repeated the assertions after the lock order correction. The project key, route, registry name, containers and schemas were retired. M5.8 is complete for the single-MacBook CPU profile. M5.9 isolated installation restore remains open.
